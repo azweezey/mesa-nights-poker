@@ -79,7 +79,7 @@ async function holdKeyUntil(page, key, pred, maxMs = 8000) {
 }
 function hudLayout(page) {
   return page.evaluate(() => {
-    const els = [...document.querySelectorAll('#top button, #top .stat, #bottom button, #viewbar button, #musicbar button, #musicbar .track, #stick')].filter((e) => e.getBoundingClientRect().width > 0 && !e.hidden);
+    const els = [...document.querySelectorAll('#top button, #top .stat, #bottom button, #viewbar button, #stick')].filter((e) => e.getBoundingClientRect().width > 0 && !e.hidden);
     const rects = els.map((e) => ({ id: e.id || e.dataset.seat || e.textContent.trim(), r: e.getBoundingClientRect() }));
     const off = rects.filter(({ r }) => r.left < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5 || r.top < -0.5).map((x) => x.id);
     const overlaps = [];
@@ -105,7 +105,7 @@ function trayInfo(page) {
     const comm = tray.querySelector('.srow.comm');
     const cols = tray.querySelectorAll('.col .pc');
     const tr = box ? box.getBoundingClientRect() : null;
-    const others = [...document.querySelectorAll('#top button, #top .stat, #bottom button, #bottom .chip, #viewbar button, #musicbar button, #musicbar .track, #stick, #hands button')].filter((e) => e.getBoundingClientRect().width > 0 && !e.hidden && getComputedStyle(e).visibility !== 'hidden');
+    const others = [...document.querySelectorAll('#top button, #top .stat, #bottom button, #bottom .chip, #viewbar button, #stick, #hands button')].filter((e) => e.getBoundingClientRect().width > 0 && !e.hidden && getComputedStyle(e).visibility !== 'hidden');
     const hits = [];
     if (tr && vis) for (const e of others) {
       const b = e.getBoundingClientRect();
@@ -126,7 +126,7 @@ function trayInfo(page) {
 }
 
 // HTTP checks on the page and models
-for (const rel of ['', 'models/poker-table.glb', 'models/casino-props.glb', 'audio/show-me-on-the-floor.mp3', 'audio/barbie-is-a-bitch.mp3', 'audio/choosin-arizona.mp3']) {
+for (const rel of ['', 'models/poker-table.glb', 'models/casino-props.glb', 'audio/show-me-on-the-floor.mp3', 'audio/barbie-is-a-bitch.mp3', 'audio/choosin-arizona.mp3', 'audio/monsoon-heat.mp3', 'audio/desert-heat.mp3', 'audio/say-it-anyway.mp3', 'audio/no-snow-in-phoenix.mp3']) {
   const u = new URL(rel, url).href;
   const res = await fetch(u, { redirect: 'manual' });
   const bytes = (await res.arrayBuffer()).byteLength;
@@ -332,9 +332,11 @@ try {
   await page.click('#reset');
   s = await state(page);
   check('reset $1,000 restores bankroll', s.bankroll === 1000, 'bankroll=' + s.bankroll);
+  await page.click('#settings-btn');
   await page.click('#mute');
-  check('mute toggle works', (await state(page)).muted === true);
+  check('settings: sfx toggle works', (await state(page)).muted === true);
   await page.click('#mute');
+  await page.click('#settings-close');
   await page.click('#paytable-btn');
   check('paytable opens', await page.isVisible('#paytable'));
   await page.click('#paytable-close');
@@ -562,35 +564,99 @@ try {
   const btns3d = await bp.evaluate(() => window.__LIR__.buttons().map((b) => b.action));
   check('VR felt has 3D MUSIC + NEXT buttons beside SFX', btns3d.includes('music') && btns3d.includes('musicNext') && btns3d.includes('mute'), btns3d.join(','));
   let m = (await state(bp)).music;
-  check('music: starts ready/off (no autoplay), volume ~0.28, 3 Mesa Nights tracks', m.enabled === false && m.playing === false && Math.abs(m.volume - 0.28) < 0.001 && m.tracks.length === 3, JSON.stringify(m));
-  check('music: track readout shows the first track', /Show Me on the Floor/.test(await bp.textContent('#track')), await bp.textContent('#track'));
+  check('music: starts ready/off (no autoplay), volume ~0.28, catalog of 7 Mesa Nights tracks', m.enabled === false && m.playing === false && Math.abs(m.volume - 0.28) < 0.001 && m.tracks.length === 7, JSON.stringify(m.tracks));
+  check('top bar: compact settings pill replaces the sfx/music clutter, no standalone music bar', await bp.isVisible('#settings-btn') && (await bp.$('#musicbar')) === null && !(await bp.isVisible('#mute')));
+  const topL = await hudLayout(bp);
+  check('phone: top bar + HUD have no overlaps or off-screen controls', topL.overlaps.length === 0 && topL.off.length === 0, JSON.stringify(topL));
+
+  // Settings sheet
+  await bp.tap('#settings-btn');
+  check('settings: tapping settings opens the Settings sheet', await bp.isVisible('#settings') && !(await bp.isVisible('#player')));
+  check('settings: track readout shows the first track', /Show Me on the Floor/.test(await bp.textContent('#track')), await bp.textContent('#track'));
   await bp.tap('#music');
   await bp.waitForFunction(() => window.__LIR__.state().music.playing && window.__LIR__.state().music.currentTime > 0.2, null, { timeout: 15000 }).catch(() => {});
   m = (await state(bp)).music;
-  check('music: tapping "music" starts playback', m.enabled && m.playing && m.currentTime > 0.2, JSON.stringify(m));
-  check('music: pill reads "music on" while playing', (await bp.textContent('#music')).trim() === 'music on');
-  const t0 = m.currentTime;
+  check('settings: Background Music play starts playback', m.enabled && m.playing && m.currentTime > 0.2, JSON.stringify(m));
+  check('settings: music toggle reads "pause" while playing', (await bp.textContent('#music')).trim() === 'pause');
   await bp.tap('#music-next');
   await bp.waitForFunction(() => { const m = window.__LIR__.state().music; return m.index === 1 && m.playing && m.currentTime > 0.2; }, null, { timeout: 15000 }).catch(() => {});
   m = (await state(bp)).music;
-  check('music: next track (») switches to Barbie Is a Bitch and keeps playing', m.index === 1 && m.title === 'Barbie Is a Bitch' && m.playing, JSON.stringify(m) + ' prev t=' + t0.toFixed(2));
-  check('music: readout updates to the new track', /Barbie Is a Bitch/.test(await bp.textContent('#track')), await bp.textContent('#track'));
+  check('settings: next » switches to Barbie Is a Bitch and keeps playing', m.index === 1 && m.title === 'Barbie Is a Bitch' && m.playing, JSON.stringify(m.title));
+  check('settings: readout updates to the new track', /Barbie Is a Bitch/.test(await bp.textContent('#track')), await bp.textContent('#track'));
   await bp.evaluate(() => window.__LIR__.act('musicNext'));
   await bp.waitForTimeout(800);
   m = (await state(bp)).music;
-  check('music: 3D NEXT button action switches to Choosin\' Arizona', m.index === 2 && /Choosin/.test(m.title), JSON.stringify(m));
-  await bp.evaluate(() => window.__LIR__.act('musicNext'));
-  await bp.waitForTimeout(500);
-  m = (await state(bp)).music;
-  check('music: next wraps back to the first track', m.index === 0, JSON.stringify(m));
+  check('music: 3D NEXT button action switches to Choosin\' Arizona', m.index === 2 && /Choosin/.test(m.title), JSON.stringify(m.title));
   await bp.tap('#music');
   await bp.waitForTimeout(300);
   m = (await state(bp)).music;
-  check('music: tapping again pauses', m.enabled === false && m.paused === true, JSON.stringify(m));
+  check('settings: music toggle pauses', m.enabled === false && m.paused === true, JSON.stringify(m));
   await bp.tap('#mute');
   s = await state(bp);
-  check('sfx mute is separate from music', s.muted === true && s.music.enabled === false && (await bp.textContent('#mute')).trim() === 'sfx off');
+  check('settings: Table SFX toggle is separate from music', s.muted === true && s.music.enabled === false && (await bp.textContent('#mute')).trim() === 'sfx off');
   await bp.tap('#mute');
+
+  // Full music player
+  await bp.tap('#open-player');
+  check('player: "open music player" opens the Mesa Nights Music Player', await bp.isVisible('#player') && !(await bp.isVisible('#settings')));
+  const listTitles = () => bp.$$eval('#tracklist button .tt', (els) => els.map((e) => e.childNodes[0].textContent.trim()));
+  const genrePills = await bp.$$eval('#genres button', (els) => els.map((e) => e.dataset.genre));
+  check('player: genre pills = All + catalog genres', genrePills[0] === 'All' && ['Late-Night R&B', 'Dance / Club', 'Conscious Hip-Hop', 'Political Hip-Hop', 'Holiday'].every((g) => genrePills.includes(g)), genrePills.join(' | '));
+  check('player: track list shows all 7 songs with genre tags', (await listTitles()).length === 7 && (await bp.$$eval('#tracklist button .genre', (e) => e.length)) === 7, (await listTitles()).join(', '));
+  check('player: now playing shows title + genre badge + prev/play/next + volume', /Choosin/.test(await bp.textContent('#np-title')) && (await bp.textContent('#np-genre')).trim() === 'Late-Night R&B' && await bp.isVisible('#np-prev') && await bp.isVisible('#np-play') && await bp.isVisible('#np-next') && await bp.isVisible('#np-vol'));
+  await bp.screenshot({ path: path.join(proofDir, 'phone-music-player.png') });
+  await bp.fill('#search', 'desert');
+  await bp.waitForTimeout(150);
+  let lt = await listTitles();
+  check('player: search "desert" filters live by title/keyword', lt.length === 1 && lt[0] === 'Desert Heat', lt.join(', '));
+  await bp.fill('#search', 'hip-hop');
+  await bp.waitForTimeout(150);
+  lt = await listTitles();
+  check('player: search "hip-hop" filters by genre keyword', lt.length === 2 && lt.includes('Desert Heat') && lt.includes('Say It Anyway'), lt.join(', '));
+  await bp.fill('#search', '');
+  await bp.tap('#genres button[data-genre="Holiday"]');
+  await bp.waitForTimeout(150);
+  lt = await listTitles();
+  check('player: Holiday genre pill filters to No Snow in Phoenix', lt.length === 1 && lt[0] === 'No Snow in Phoenix', lt.join(', '));
+  await bp.tap('#genres button[data-genre="Late-Night R&B"]');
+  await bp.waitForTimeout(150);
+  lt = await listTitles();
+  check('player: Late-Night R&B pill filters to the 3 R&B tracks', lt.length === 3, lt.join(', '));
+  await bp.fill('#search', 'monsoon');
+  await bp.waitForTimeout(150);
+  lt = await listTitles();
+  check('player: search + genre combine (Late-Night R&B + "monsoon")', lt.length === 1 && lt[0] === 'Monsoon Heat', lt.join(', '));
+  await bp.tap('#tracklist button');
+  await bp.waitForFunction(() => { const m = window.__LIR__.state().music; return m.title === 'Monsoon Heat' && m.playing && m.currentTime > 0.2; }, null, { timeout: 15000 }).catch(() => {});
+  m = (await state(bp)).music;
+  check('player: tapping a filtered track plays it immediately', m.title === 'Monsoon Heat' && m.playing, JSON.stringify({ title: m.title, playing: m.playing }));
+  check('player: tapped track is highlighted active + shown in Now Playing', (await bp.$eval('#tracklist button', (e) => e.classList.contains('active'))) && (await bp.textContent('#np-title')) === 'Monsoon Heat' && (await bp.textContent('#np-play')).trim() === 'pause');
+  await bp.fill('#search', '');
+  await bp.tap('#genres button[data-genre="All"]');
+  await bp.tap('#np-next');
+  await bp.waitForTimeout(700);
+  m = (await state(bp)).music;
+  check('player: Next (») advances to the next catalog track (Desert Heat)', m.title === 'Desert Heat' && m.playing, JSON.stringify(m.title));
+  await bp.tap('#np-prev');
+  await bp.waitForTimeout(700);
+  m = (await state(bp)).music;
+  check('player: Prev («) goes back to Monsoon Heat', m.title === 'Monsoon Heat' && m.playing, JSON.stringify(m.title));
+  await bp.$eval('#np-vol', (el) => { el.value = '55'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  m = (await state(bp)).music;
+  check('player: volume slider changes music volume', Math.abs(m.volume - 0.55) < 0.001, 'volume=' + m.volume);
+  await bp.$eval('#np-vol', (el) => { el.value = '28'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await bp.tap('#np-play');
+  await bp.waitForTimeout(300);
+  m = (await state(bp)).music;
+  check('player: Play/Pause pauses', m.enabled === false && m.paused === true);
+  await bp.tap('#np-play');
+  await bp.waitForTimeout(500);
+  check('player: Play/Pause resumes', (await state(bp)).music.playing === true);
+  const xrHide = await bp.evaluate(() => { document.body.classList.add('xr'); const d = getComputedStyle(document.getElementById('player')).display; document.body.classList.remove('xr'); return d; });
+  check('player: hidden in VR (body.xr)', xrHide === 'none', xrHide);
+  await bp.tap('#player-close');
+  check('player: close returns cleanly to the table', !(await bp.isVisible('#player')) && !(await bp.isVisible('#settings')) && await bp.isVisible('#settings-btn'));
+  if ((await state(bp)).music.enabled) await bp.evaluate(() => window.__LIR__.act('music'));
   await bp.tap('#hands [data-hands="1"]');
   await bp.evaluate(() => window.__LIR__.rig(['2D', '5D', '9D', 'JD', 'KD']));
   await bp.tap('#deal');

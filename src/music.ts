@@ -1,11 +1,16 @@
 // Mesa Nights background music: plays Josh's own Mesa Nights tracks with a plain HTMLAudioElement.
-// Starts only from a user gesture (the music pill / 3D MUSIC button), never autoplays, never throws.
-export interface Track { title: string; file: string }
+// Starts only from a user gesture (Settings / Music Player / 3D MUSIC button), never autoplays, never throws.
+export interface Track { title: string; file: string; genre: string; album: string }
 export const TRACKS: Track[] = [
-  { title: 'Show Me on the Floor', file: 'audio/show-me-on-the-floor.mp3' },
-  { title: 'Barbie Is a Bitch', file: 'audio/barbie-is-a-bitch.mp3' },
-  { title: "Choosin' Arizona", file: 'audio/choosin-arizona.mp3' },
+  { title: 'Show Me on the Floor', file: 'audio/show-me-on-the-floor.mp3', genre: 'Late-Night R&B', album: '2AM On Main Street' },
+  { title: 'Barbie Is a Bitch', file: 'audio/barbie-is-a-bitch.mp3', genre: 'Dance / Club', album: 'Mesa Nights Singles' },
+  { title: "Choosin' Arizona", file: 'audio/choosin-arizona.mp3', genre: 'Late-Night R&B', album: '2AM On Main Street' },
+  { title: 'Monsoon Heat', file: 'audio/monsoon-heat.mp3', genre: 'Late-Night R&B', album: '2AM On Main Street' },
+  { title: 'Desert Heat', file: 'audio/desert-heat.mp3', genre: 'Conscious Hip-Hop', album: "The People's Receipt" },
+  { title: 'Say It Anyway', file: 'audio/say-it-anyway.mp3', genre: 'Political Hip-Hop', album: 'Say It Anyway' },
+  { title: 'No Snow in Phoenix', file: 'audio/no-snow-in-phoenix.mp3', genre: 'Holiday', album: 'Mesa Nights Holiday Album' },
 ];
+export const GENRES: string[] = [...new Set(TRACKS.map((t) => t.genre))];
 export const MUSIC_VOLUME = 0.28;
 
 export class Music {
@@ -22,6 +27,7 @@ export class Music {
     this.el.addEventListener('play', () => this.onChange());
     this.el.addEventListener('pause', () => this.onChange());
     this.el.addEventListener('error', () => this.onChange());
+    this.el.addEventListener('volumechange', () => this.onChange());
   }
   get track() { return TRACKS[this.index]; }
   get playing() { return this.enabled && !this.el.paused; }
@@ -42,13 +48,30 @@ export class Music {
   play() { this.start(); }
   pause() { this.enabled = false; this.el.pause(); this.onChange(); }
   toggle() { if (this.enabled) this.pause(); else this.play(); }
+  // jump to a track and play it right away
+  playIndex(i: number) {
+    if (i < 0 || i >= TRACKS.length) return;
+    this.index = i;
+    this.start();
+  }
   next() {
     this.index = (this.index + 1) % TRACKS.length;
     if (this.enabled) this.start();
     else { this.load(); this.onChange(); }
   }
+  prev() {
+    // restart the current song if we're more than 3 s in, otherwise go to the previous track
+    if (this.el.currentTime <= 3) this.index = (this.index - 1 + TRACKS.length) % TRACKS.length;
+    if (this.enabled) this.start();
+    else { this.load(); this.onChange(); }
+  }
+  setVolume(v: number) {
+    this.el.volume = Math.min(1, Math.max(0, v));
+    this.onChange();
+  }
   state() {
     return { enabled: this.enabled, playing: this.playing, paused: this.el.paused, index: this.index, title: this.track.title,
-      file: this.track.file, volume: this.el.volume, currentTime: this.el.currentTime, tracks: TRACKS.map((t) => t.title) };
+      genre: this.track.genre, file: this.track.file, volume: this.el.volume, currentTime: this.el.currentTime,
+      tracks: TRACKS.map((t) => t.title), catalog: TRACKS.map((t) => ({ title: t.title, genre: t.genre, album: t.album, file: t.file })) };
   }
 }

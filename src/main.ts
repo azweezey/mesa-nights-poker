@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Game, parseCard, money, START_BANKROLL, rankShort, type Card } from './rules';
 import { cardAtlas, cardBackTexture, feltTexture, Board, buttonTexture, shadowTexture, desertSlateTexture, horizonTexture, loungeEnvironment, type ButtonStyle } from './textures';
-import { Music } from './music';
+import { Music, TRACKS, GENRES } from './music';
 import { Sfx } from './audio';
 
 const BASE = import.meta.env.BASE_URL;
@@ -805,10 +805,11 @@ const music = new Music(BASE);
 music.onChange = () => { updateMusicHud(); };
 function updateMusicHud() {
   const b = $('music') as HTMLButtonElement;
-  b.textContent = music.enabled ? 'music on' : 'music';
+  b.textContent = music.enabled ? 'pause' : 'play';
   b.classList.toggle('sel', music.enabled);
   b.setAttribute('aria-pressed', String(music.enabled));
   $('track').textContent = '♫ ' + music.track.title;
+  updatePlayerHud();
 }
 const hole: Record<string, CardView[]> = { left: [new CardView(), new CardView(), new CardView()], center: [new CardView(), new CardView(), new CardView()], right: [new CardView(), new CardView(), new CardView()] };
 const communityViews = [new CardView(), new CardView()];
@@ -1310,6 +1311,86 @@ for (const b of document.querySelectorAll<HTMLButtonElement>('#hands button')) b
 $('paytable-btn').addEventListener('click', () => { $('paytable').hidden = false; });
 $('paytable-close').addEventListener('click', () => { $('paytable').hidden = true; });
 $('paytable').addEventListener('click', (e) => { if (e.target === $('paytable')) $('paytable').hidden = true; });
+
+// ---------- Settings + Mesa Nights Music Player sheets ----------
+let playerGenre = 'All';
+let playerQuery = '';
+function openSettings() { $('player').hidden = true; $('settings').hidden = false; updateMusicHud(); }
+function openPlayer() { $('settings').hidden = true; $('player').hidden = false; renderTrackList(); updateMusicHud(); }
+function closeSheets() { $('settings').hidden = true; $('player').hidden = true; }
+function matchesTrack(i: number) {
+  const t = TRACKS[i];
+  if (playerGenre !== 'All' && t.genre !== playerGenre) return false;
+  const q = playerQuery.trim().toLowerCase();
+  if (!q) return true;
+  return (t.title + ' ' + t.genre + ' ' + t.album).toLowerCase().includes(q);
+}
+function renderGenres() {
+  const box = $('genres');
+  box.innerHTML = '';
+  for (const g of ['All', ...GENRES]) {
+    const b = document.createElement('button');
+    b.className = 'gpill' + (g === playerGenre ? ' sel' : '');
+    b.dataset.genre = g;
+    b.textContent = g;
+    b.setAttribute('aria-pressed', String(g === playerGenre));
+    b.addEventListener('click', () => { playerGenre = g; renderGenres(); renderTrackList(); });
+    box.appendChild(b);
+  }
+}
+function renderTrackList() {
+  const list = $('tracklist');
+  list.innerHTML = '';
+  let shown = 0;
+  TRACKS.forEach((t, i) => {
+    if (!matchesTrack(i)) return;
+    shown++;
+    const b = document.createElement('button');
+    b.dataset.index = String(i);
+    b.setAttribute('role', 'listitem');
+    const active = i === music.index;
+    b.className = active ? 'active' : '';
+    b.innerHTML = '<span class="tt"></span><span class="genre"></span>';
+    const tt = b.querySelector('.tt')!;
+    tt.textContent = t.title;
+    const small = document.createElement('small');
+    small.textContent = t.album;
+    tt.appendChild(small);
+    b.querySelector('.genre')!.textContent = t.genre;
+    b.addEventListener('click', () => { music.playIndex(i); });
+    list.appendChild(b);
+  });
+  $('noresults').hidden = shown > 0;
+}
+function updatePlayerHud() {
+  const t = music.track;
+  $('np-title').textContent = t.title;
+  $('np-genre').textContent = t.genre;
+  const pb = $('np-play') as HTMLButtonElement;
+  pb.textContent = music.enabled ? 'pause' : 'play';
+  pb.classList.toggle('on', music.enabled);
+  const vol = $('np-vol') as HTMLInputElement;
+  const v = String(Math.round(music.el.volume * 100));
+  if (vol.value !== v) vol.value = v;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#tracklist button')) {
+    b.classList.toggle('active', Number(b.dataset.index) === music.index);
+  }
+}
+$('settings-btn').addEventListener('click', () => { sfx.unlock(); openSettings(); });
+$('settings-close').addEventListener('click', closeSheets);
+$('settings').addEventListener('click', (e) => { if (e.target === $('settings')) closeSheets(); });
+$('open-player').addEventListener('click', openPlayer);
+$('player-close').addEventListener('click', closeSheets);
+$('player').addEventListener('click', (e) => { if (e.target === $('player')) closeSheets(); });
+$('np-play').addEventListener('click', () => act('music'));
+$('np-next').addEventListener('click', () => act('musicNext'));
+$('np-prev').addEventListener('click', () => { music.prev(); });
+$('np-vol').addEventListener('input', (e) => { music.setVolume(Number((e.target as HTMLInputElement).value) / 100); });
+$('search').addEventListener('input', (e) => { playerQuery = (e.target as HTMLInputElement).value; renderTrackList(); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
+renderGenres();
+renderTrackList();
+
 
 // ---------- WebXR ----------
 const vrBtn = $('vr-btn') as HTMLButtonElement;

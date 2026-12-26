@@ -1,4 +1,4 @@
-# Let It Ride half-moon poker table (metres, Z-up). Player sits on the straight edge (y=+0.50).
+# Half-moon poker table (metres, Z-up). Player sits on the straight edge (y=+0.50).
 # Curved dealer side bulges toward -y. Table top (rail) ~0.80 m, felt ~0.765 m.
 smooth(40)
 

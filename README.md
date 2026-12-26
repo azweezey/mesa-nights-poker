@@ -12,10 +12,23 @@ An Arizona desert twilight poker lounge for the Meta Quest browser (and phones/d
 - Card backs (3D and phone tray): terracotta, deep turquoise, and brushed-gold Sonoran sun/diamond motif.
 - HUD: warm adobe-charcoal glass, brushed copper borders, turquoise active pills, sunset-amber primary buttons.
 
-## Mesa Nights music
-- Built-in background player with three of Josh's own Mesa Nights tracks: **Show Me on the Floor**, **Barbie Is a Bitch** (mixed down from the stems), and **Choosin' Arizona**. 128 kbps stereo MP3, loudness-matched, about 8 MB total.
-- HUD: `music` pill (play/pause), `»` next track, and a `♫ track name` readout, under the seat pills. In VR the 3D `MUSIC` and `NEXT ♫` buttons sit on the right side of the felt next to `SFX`.
-- Music starts only when you tap `music` (no autoplay), at a gentle volume (0.28) so card/chip/win sounds stay clear. `sfx on/off` mutes only the sound effects.
+## Mesa Nights music + Settings
+- The top bar has a compact `settings` pill (next to `paytable`). It opens **Settings**: a **Table SFX** on/off toggle, a **Background Music** play/pause toggle with the current track and a `next »` button, and an **open music player** button.
+- **Mesa Nights Music Player**: Now Playing bar with track title, genre badge, `«` prev, play/pause, `»` next, and a volume slider. A search box (`Search catalog by song or genre...`) filters live, genre pills (`All`, `Late-Night R&B`, `Dance / Club`, `Conscious Hip-Hop`, `Political Hip-Hop`, `Holiday`) filter by genre, and the scrollable track list shows each song's title, album, and genre. Tapping a song plays it and highlights it. `close` returns to the table.
+- Catalog (Josh's own Mesa Nights tracks only), 96 kbps stereo MP3, loudness-matched, about 16 MB total:
+
+| Song | Genre | Album |
+|---|---|---|
+| Show Me on the Floor | Late-Night R&B | 2AM On Main Street |
+| Choosin' Arizona | Late-Night R&B | 2AM On Main Street |
+| Monsoon Heat | Late-Night R&B | 2AM On Main Street |
+| Barbie Is a Bitch | Dance / Club | Mesa Nights Singles (mixed down from the stems) |
+| Desert Heat | Conscious Hip-Hop | The People's Receipt |
+| Say It Anyway | Political Hip-Hop | Say It Anyway |
+| No Snow in Phoenix | Holiday | Mesa Nights Holiday Album |
+
+- Music starts only from a tap (no autoplay), default volume 0.28 so card/chip/win sounds stay clear. The SFX toggle only affects sound effects.
+- In VR the 3D `MUSIC`, `NEXT ♫`, and `SFX` buttons on the right side of the felt still work. The Settings and Music Player sheets are hidden in VR.
 
 ## Controls
 - **Quest (VR):** open the link in the Quest Browser, press **enter VR**. Point with controllers (trigger) or hands (pinch) at the 3D buttons: `$5 / $25 / $100` chip stack on the left, `SFX`, `MUSIC`, `NEXT ♫` and `1H / 2H / 3H` on the right, `DEAL`, `PULL BET 1 / 2`, `HOLD BET`, `NEXT HAND` on the felt edge. The paytable + status board is across the table.

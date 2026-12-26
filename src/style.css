@@ -116,3 +116,49 @@ body.xr #tray { display: none; }
   #musicbar .pill { min-height: 28px; padding: 2px 11px; font-size: 12px; }
   #musicbar .track { font-size: 11px; padding: 5px 9px; max-width: 200px; }
 }
+
+/* Settings + Mesa Nights Music Player sheets (never shown in VR) */
+.modal { position: fixed; inset: 0; z-index: 12; background: rgba(12, 6, 12, 0.66); display: flex; align-items: center; justify-content: center; padding: 10px; }
+.modal[hidden] { display: none; }
+.modal .sheet { background: linear-gradient(#2a1a1e, #1c1116); border: 2px solid #d08a52; box-shadow: 0 0 0 1px rgba(240, 204, 128, 0.35) inset, 0 12px 40px rgba(0,0,0,0.6); }
+.mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.mhead h2 { margin: 0; color: #f6cf8a; font-family: Georgia, serif; font-size: 22px; }
+.settings-sheet { width: min(380px, 94vw); }
+.srow2 { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid rgba(214, 138, 84, 0.35); }
+.slbl { font: bold 13px Arial, sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #f0c27e; }
+button.toggle { min-width: 110px; min-height: 40px; border-radius: 999px; font-size: 15px; background: rgba(30, 20, 22, 0.9); }
+button.toggle[aria-pressed="true"] { background: #1f9a92; border-color: #9ff0e6; color: #fff; }
+.mini { display: flex; align-items: center; gap: 8px; padding: 10px 0; }
+.mini .track { flex: 1; min-width: 0; font: bold 14px Arial, sans-serif; color: #ffd9a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.wide { width: 100%; margin-top: 6px; }
+.snote { font-size: 12px; color: #d8bfa4; text-align: center; margin: 10px 0 0; letter-spacing: 0.04em; }
+.player-sheet { width: min(440px, 96vw); max-height: 92vh; display: flex; flex-direction: column; }
+.now { background: rgba(11, 42, 43, 0.85); border: 1.5px solid rgba(214, 138, 84, 0.8); border-radius: 14px; padding: 10px 12px; display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; }
+.nowtxt { min-width: 0; }
+.nowtxt .nlbl { display: block; font: bold 10px Arial, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: #f0c27e; }
+.nowtxt b { display: block; font-size: 18px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 4px; }
+.genre { display: inline-block; font: bold 11px Arial, sans-serif; color: #bff5ee; background: rgba(31, 154, 146, 0.35); border: 1px solid #2fb3a8; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.nctl { display: flex; gap: 6px; }
+.nctl .pill { min-width: 44px; min-height: 40px; padding: 4px 10px; font-size: 18px; }
+.nctl .play { font-size: 14px; min-width: 64px; }
+.nctl .play.on { background: #1f9a92; border-color: #9ff0e6; }
+.vol { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font: bold 12px Arial, sans-serif; color: #f0c27e; text-transform: uppercase; letter-spacing: 0.08em; }
+.vol input { flex: 1; accent-color: #f0a24e; height: 28px; }
+#search { width: 100%; margin: 10px 0 8px; padding: 10px 12px; font: 16px Arial, sans-serif; color: #fff6e6; background: rgba(12, 8, 10, 0.8); border: 1.5px solid #d08a52; border-radius: 12px; outline: none; }
+#search::placeholder { color: #b89a80; }
+.genres { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.genres button { flex: none; min-height: 32px; padding: 3px 12px; font-size: 13px; border-radius: 999px; border-width: 1.5px; background: rgba(30, 20, 22, 0.85); }
+.genres button.sel { background: #1f9a92; color: #fff; border-color: #9ff0e6; }
+.tracklist { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; min-height: 120px; -webkit-overflow-scrolling: touch; }
+.tracklist button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; min-height: 48px; padding: 6px 12px; border-radius: 12px; border-width: 1.5px; background: rgba(30, 20, 22, 0.8); }
+.tracklist button .tt { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tracklist button .tt small { display: block; font-weight: normal; font-size: 11px; color: #d8bfa4; }
+.tracklist button.active { border-color: #f0cc84; background: rgba(94, 52, 30, 0.85); box-shadow: 0 0 0 1px #f0cc84 inset; }
+.tracklist button.active .tt::before { content: '♫ '; color: #f0cc84; }
+body.xr .modal { display: none; }
+@media (max-width: 600px) {
+  .now { grid-template-columns: 1fr; }
+  .nctl { justify-content: center; }
+  .nctl .pill { min-width: 72px; }
+  .player-sheet { padding: 12px 12px; }
+}
