@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#1c0f1c" />
+  <title>Mesa Nights Poker · Arizona Desert Lounge</title>
+  <link rel="icon" href="data:," />
+  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-OQPcvsAv.js"></script>
+  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-Hd2RVa0F.css">
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="top" class="hud">
+    <div class="stat"><span>bankroll</span><b id="bankroll">$1,000</b></div>
+    <div class="stat"><span>on table</span><b id="stake">$0</b></div>
+    <div class="stat grow"><span>status</span><b id="status">pick a chip and press deal</b></div>
+    <button id="mute" class="icon" aria-label="mute sound effects">sfx on</button>
+    <button id="paytable-btn" class="icon">paytable</button>
+  </div>
+
+  <div id="viewbar" class="hud" role="group" aria-label="seat and walk controls">
+    <span class="vlbl">seat</span>
+    <button data-seat="left" class="pill">left</button>
+    <button data-seat="center" class="pill sel" aria-pressed="true">center</button>
+    <button data-seat="right" class="pill">right</button>
+    <button id="stand" class="pill alt">stand / walk</button>
+    <button id="sit" class="pill alt" hidden>sit</button>
+  </div>
+
+  <div id="musicbar" class="hud" role="group" aria-label="mesa nights music">
+    <button id="music" class="pill" aria-pressed="false">music</button>
+    <button id="music-next" class="pill" aria-label="next track">»</button>
+    <span id="track" class="track">♫ Show Me on the Floor</span>
+  </div>
+
+  <div id="stick" aria-label="walk thumbstick" hidden><div id="knob"></div></div>
+
+  <div id="tray" class="hud" aria-live="polite" hidden></div>
+
+  <div id="bottom" class="hud">
+    <div id="hands" class="row" role="group" aria-label="hands played at once">
+      <span class="hlbl">hands</span>
+      <button data-hands="1" class="hpill">1h</button>
+      <button data-hands="2" class="hpill">2h</button>
+      <button data-hands="3" class="hpill sel">3h</button>
+    </div>
+    <div id="chips" class="row">
+      <button data-unit="5" class="chip">$5</button>
+      <button data-unit="25" class="chip sel">$25</button>
+      <button data-unit="100" class="chip">$100</button>
+      <button id="reset" class="small">reset $1,000</button>
+    </div>
+    <div id="actions" class="row">
+      <button id="deal" class="primary">deal $75</button>
+      <button id="pull" class="warn" hidden>pull bet 1</button>
+      <button id="ride" class="good" hidden>hold bet</button>
+      <button id="next" class="primary" hidden>next hand</button>
+      <button id="rebuy" class="primary" hidden>rebuy $1,000</button>
+    </div>
+    <div class="row vrow">
+      <button id="vr-btn" class="vr">checking VR…</button>
+      <span id="hint" class="hint">drag to look · scroll to zoom · stand / walk to move · play chips only</span>
+    </div>
+  </div>
+
+  <div id="banner" hidden></div>
+
+  <div id="paytable" hidden>
+    <div class="sheet">
+      <h2>Mesa Nights Poker paytable</h2>
+      <table>
+        <tr><td>Royal Flush</td><td>1000 : 1</td></tr>
+        <tr><td>Straight Flush</td><td>200 : 1</td></tr>
+        <tr><td>Four of a Kind</td><td>50 : 1</td></tr>
+        <tr><td>Full House</td><td>11 : 1</td></tr>
+        <tr><td>Flush</td><td>8 : 1</td></tr>
+        <tr><td>Straight</td><td>5 : 1</td></tr>
+        <tr><td>Three of a Kind</td><td>3 : 1</td></tr>
+        <tr><td>Two Pair</td><td>2 : 1</td></tr>
+        <tr><td>Pair of 10s or Better</td><td>1 : 1</td></tr>
+        <tr><td>Anything else</td><td>lose</td></tr>
+      </table>
+      <p>Place 3 equal bets. See your 3 cards: pull bet 1 or hold bet. First community card flips: pull bet 2 or hold bet. The $ bet always rides. Then the last card flips and every bet still up pays the odds.</p>
+      <button id="paytable-close">close</button>
+    </div>
+  </div>
+
+  <div id="loading">setting the table…</div>
+</body>
+</html>
