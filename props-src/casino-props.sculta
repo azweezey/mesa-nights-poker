@@ -1,0 +1,28 @@
+# Casino props (metres, Z-up), each modelled at its own origin, base at z=0.
+smooth(40)
+
+# --- dealer chip tray: walnut tray with 6 brass-lined channels ---
+_tray_body = box(0.62, 0.24, 0.045, z0=0) | bevel("all", 0.006, segs=2) | mat("walnut", color=(0.25, 0.13, 0.07), roughness=0.38)
+_slots = union([cyl(0.021, 0.03, segs=24, axis=y) | move(-0.25 + 0.10 * i, 0.0, 0.045) | scale(1, 6, 1) for i in range(6)])
+tray = _tray_body | cut(_slots) | group("tray")
+lip = box(0.63, 0.25, 0.006, z0=0.0) | cut(box(0.60, 0.22, 0.01, z0=-0.002)) | move(0, 0, 0.0) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28) | group("tray")
+
+# chips lying in the tray channels (stacked discs along y)
+def tray_chip(i, k, col, name) = cyl(0.0195, 0.0033, segs=24, axis=y) | move(-0.25 + 0.10 * i, -0.085 + 0.0072 * k, 0.036) | mat(name, color=col, roughness=0.45)
+chips_red = union([tray_chip(i, k, (0.62, 0.06, 0.06), "chip_red") for i in [0, 1] for k in range(22)]) | group("tray")
+chips_blue = union([tray_chip(i, k, (0.08, 0.18, 0.55), "chip_blue") for i in [2, 3] for k in range(22)]) | group("tray")
+chips_black = union([tray_chip(i, k, (0.05, 0.05, 0.06), "chip_black") for i in [4, 5] for k in range(22)]) | group("tray")
+
+# --- card shoe: slanted acrylic/walnut box holding a deck ---
+shoe_base = box(0.11, 0.20, 0.02, z0=0) | bevel("all", 0.004) | mat("walnut", color=(0.25, 0.13, 0.07), roughness=0.38) | group("shoe") | move(1.2, 0, 0)
+_wedge = extrude2d([(0.0, 0.02), (0.20, 0.02), (0.20, 0.10), (0.0, 0.045)], -0.05, 0.05, plane="yz") | mat("acrylic", color=(0.75, 0.82, 0.85, 0.45), roughness=0.08, alpha=0.45, transmission=0.6) | group("shoe") | move(1.2, 0, 0)
+shoe = _wedge
+deck = box(0.066, 0.092, 0.05) | rot(-14, 0, 0) | move(0, 0.03, 0.055) | mat("cards", color=(0.85, 0.12, 0.14), roughness=0.5) | group("shoe") | move(1.2, 0, 0)
+shoe_front = box(0.104, 0.008, 0.03, z0=0.02) | move(0, -0.096, 0) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28) | group("shoe") | move(1.2, 0, 0)
+
+# --- lounge pedestal lamp: brass stem, walnut base, glowing amber drum shade ---
+lamp_foot = cyl(0.16, 0.025, segs=40, z0=0) | bevel("top_rim", 0.006, segs=2) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28) | group("lamp") | move(-1.2, 0, 0)
+lamp_stem = cyl(0.018, 1.25, segs=24, z0=0.025) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28) | group("lamp") | move(-1.2, 0, 0)
+lamp_shade = pipe(0.20, 0.19, 0.26) | move(0, 0, 1.27) | mat("shade", color=(1.0, 0.84, 0.58), roughness=0.6, emissive=(1.0, 0.62, 0.28)) | group("lamp") | move(-1.2, 0, 0)
+lamp_ring = torus(0.20, 0.008, segs=40, rings=8) | move(0, 0, 1.27) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28) | group("lamp") | move(-1.2, 0, 0)
+lamp_ring2 = torus(0.20, 0.008, segs=40, rings=8) | move(0, 0, 1.40) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28) | group("lamp") | move(-1.2, 0, 0)

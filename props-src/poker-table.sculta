@@ -1,0 +1,28 @@
+# Let It Ride half-moon poker table (metres, Z-up). Player sits on the straight edge (y=+0.50).
+# Curved dealer side bulges toward -y. Table top (rail) ~0.80 m, felt ~0.765 m.
+smooth(40)
+
+def halfmoon(rx, ry, y0, n=48) = [(-rx * cos(pi * i / n), y0 - ry * sin(pi * i / n)) for i in range(n + 1)]
+
+# pedestal base + column
+foot = cyl(0.40, 0.035, segs=48, z0=0) | bevel("top_rim", 0.008, segs=2) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28)
+base = cyl(0.34, 0.03, segs=48, z0=0.035) | bevel("top_rim", 0.008, segs=2) | mat("walnut", color=(0.24, 0.13, 0.07), roughness=0.38)
+column = revolve([(0.0, 0.065), (0.17, 0.065), (0.15, 0.10), (0.10, 0.20), (0.085, 0.40), (0.10, 0.55), (0.15, 0.62), (0.0, 0.62)], segs=48) | mat("walnut", color=(0.24, 0.13, 0.07), roughness=0.38)
+collar = cyl(0.12, 0.025, segs=48, z0=0.60) | bevel("all", 0.004) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28)
+
+# walnut body: half-moon slab with beveled rim
+body = extrude2d(halfmoon(1.02, 0.80, 0.50), 0.62, 0.755, plane="xy") | bevel("top_rim", 0.012, segs=2) | bevel("bottom_rim", 0.01, segs=1) | mat("walnut", color=(0.26, 0.14, 0.075), roughness=0.44)
+# brass trim band around the apron
+band = extrude2d(halfmoon(1.03, 0.81, 0.51), 0.665, 0.685, plane="xy") | cut(extrude2d(halfmoon(1.012, 0.792, 0.492), 0.66, 0.69, plane="xy")) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28)
+
+# recessed emerald felt
+felt = extrude2d(halfmoon(0.86, 0.64, 0.44), 0.75, 0.766, plane="xy") | mat("felt", color=(0.035, 0.24, 0.12), roughness=0.92)
+
+# padded dark leather armrest rail around the curved edge (ring between outer body edge and felt)
+ _rail_outer = extrude2d(halfmoon(1.02, 0.80, 0.50), 0.755, 0.80, plane="xy")
+ _rail_inner = extrude2d(halfmoon(0.875, 0.655, 0.445), 0.74, 0.82, plane="xy")
+rail = _rail_outer | cut(_rail_inner) | bevel("top_rim", 0.018, segs=3) | mat("leather", color=(0.07, 0.045, 0.035), roughness=0.55)
+
+# brass cup holders set into the rail on the curved edge
+def cup(a) = pipe(0.05, 0.04, 0.05) | move(0.945 * cos(a), 0.47 - 0.725 * sin(a), 0.755) | mat("brass", color=(0.72, 0.55, 0.27), metallic=0.9, roughness=0.28)
+cups = union([cup(a) for a in [0.42, 1.05, 2.09, 2.72]])
