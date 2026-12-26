@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#1c0f1c" />
   <title>Mesa Nights Poker · Arizona Desert Lounge</title>
   <link rel="icon" href="data:," />
-  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-OQPcvsAv.js"></script>
-  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-Hd2RVa0F.css">
+  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-DsfWDgT4.js"></script>
+  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-C-KQsiKb.css">
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -16,7 +16,7 @@
     <div class="stat"><span>bankroll</span><b id="bankroll">$1,000</b></div>
     <div class="stat"><span>on table</span><b id="stake">$0</b></div>
     <div class="stat grow"><span>status</span><b id="status">pick a chip and press deal</b></div>
-    <button id="mute" class="icon" aria-label="mute sound effects">sfx on</button>
+    <button id="settings-btn" class="icon" aria-label="settings and music player">settings</button>
     <button id="paytable-btn" class="icon">paytable</button>
   </div>
 
@@ -27,12 +27,6 @@
     <button data-seat="right" class="pill">right</button>
     <button id="stand" class="pill alt">stand / walk</button>
     <button id="sit" class="pill alt" hidden>sit</button>
-  </div>
-
-  <div id="musicbar" class="hud" role="group" aria-label="mesa nights music">
-    <button id="music" class="pill" aria-pressed="false">music</button>
-    <button id="music-next" class="pill" aria-label="next track">»</button>
-    <span id="track" class="track">♫ Show Me on the Floor</span>
   </div>
 
   <div id="stick" aria-label="walk thumbstick" hidden><div id="knob"></div></div>
@@ -62,6 +56,39 @@
     <div class="row vrow">
       <button id="vr-btn" class="vr">checking VR…</button>
       <span id="hint" class="hint">drag to look · scroll to zoom · stand / walk to move · play chips only</span>
+    </div>
+  </div>
+
+  <div id="settings" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet settings-sheet">
+      <div class="mhead"><h2 id="settings-title">Settings</h2><button id="settings-close" class="small">close</button></div>
+      <div class="srow2"><span class="slbl">table sfx</span><button id="mute" class="toggle" aria-pressed="true">sfx on</button></div>
+      <div class="srow2"><span class="slbl">background music</span><button id="music" class="toggle" aria-pressed="false">play</button></div>
+      <div class="mini">
+        <span id="track" class="track">♫ Show Me on the Floor</span>
+        <button id="music-next" class="pill" aria-label="next track">next »</button>
+      </div>
+      <button id="open-player" class="primary wide">open music player</button>
+      <p class="snote">mesa nights music · josh's own tracks · play chips only</p>
+    </div>
+  </div>
+
+  <div id="player" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="player-title">
+    <div class="sheet player-sheet">
+      <div class="mhead"><h2 id="player-title">Mesa Nights Music Player</h2><button id="player-close" class="small">close</button></div>
+      <div class="now">
+        <div class="nowtxt"><span class="nlbl">now playing</span><b id="np-title">Show Me on the Floor</b><span id="np-genre" class="genre">Late-Night R&amp;B</span></div>
+        <div class="nctl">
+          <button id="np-prev" class="pill" aria-label="previous track">«</button>
+          <button id="np-play" class="pill play" aria-label="play or pause">play</button>
+          <button id="np-next" class="pill" aria-label="next track">»</button>
+        </div>
+        <label class="vol">volume <input id="np-vol" type="range" min="0" max="100" step="1" value="28" aria-label="music volume" /></label>
+      </div>
+      <input id="search" type="search" placeholder="Search catalog by song or genre..." autocomplete="off" aria-label="search catalog by song or genre" />
+      <div id="genres" class="genres" role="group" aria-label="genre filter"></div>
+      <div id="tracklist" class="tracklist" role="list"></div>
+      <p id="noresults" class="snote" hidden>no mesa nights songs match</p>
     </div>
   </div>
 
