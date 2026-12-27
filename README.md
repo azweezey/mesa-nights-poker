@@ -67,6 +67,26 @@ An Arizona desert twilight poker lounge for the Meta Quest browser (and phones/d
 | Pair of 10s or Better | 1:1 |
 | Anything else | lose |
 
+
+## Side bets
+- **Settings → Active Side Bets**: on/off pill for each of the 5 original desert side bets, with a 1-line description. Default: **Desert Trio** + **Sunset Board** on; **Monsoon**, **Heat Wave**, **Triple Mesa** off. The choice is saved in `localStorage` (`mnp-sidebets-v1`).
+- While betting, only the enabled side bets show as compact pills. Tap a pill to cycle **off → $5 → $10 → $25 → off**. Per-hand side bets (Desert Trio, Monsoon, Heat Wave) charge the amount once per hand and show `×2` / `×3`; Sunset Board and Triple Mesa charge once per deal. The deal button shows the full total. The bankroll guard skips any amount that would push main bets + side bets over your bankroll.
+- **Desert Trio** (your 3 cards) pays right on the deal, before the first Hold/Pull decision: Pair 1:1, Flush 3:1, Straight 5:1, Three of a Kind 30:1, Straight Flush 40:1.
+- **Sunset Board** (the 2 shared cards, at showdown): Suited Connectors 4:1 (A-2 and K-A count), Any Pair 2s–Ks 5:1, Pocket Aces 15:1.
+- **Monsoon** (5-card hand, at showdown): Three of a Kind 3:1, Straight 5:1, Flush 8:1, Full House 15:1, Four of a Kind 50:1, Straight Flush 200:1, Royal Flush 1000:1.
+- **Heat Wave** (5 cards, at showdown, best tier only): All Red or All Black 5:1, All Same Suit 12:1, All Court / Ace Cards (all J, Q, K, A) 25:1.
+- **Triple Mesa** (3-hand mode only, at showdown): all 3 hands win 8:1; all 3 win and at least 2 are Two Pair or better 25:1. Hidden and ignored in 1h / 2h.
+- Side-bet wins pay odds plus the side stake back. Results show as badges in the card tray (Desert Trio right after the deal, the rest at showdown). The **paytable** has a Side Bets section that marks which ones are active.
+- Side-bet pills are phone/desktop HUD controls (hidden in VR like the rest of the HUD).
+
+## VR comfort + reset chips
+- Table felt lowered from 0.766 m to **0.75 m** (real seated poker-table height). The pedestal column shortens so the foot stays on the floor; cards, chips, shoe, tray, felt marks, 3D buttons and the paytable board move down with it.
+- Dealt 3D cards tilt **16°** up toward the seated player, lifted just above the felt, so ranks and suits read while sitting back in the Quest.
+- VR seat starts **0.95 m** back from the table center (was 0.62 m), so the near cards stay inside the headset's vertical view.
+- VR-only 3D buttons on the dealer side of the felt: **TABLE − / TABLE +** step the table through **LOW 0.71 m / MID 0.75 m / HIGH 0.766 m**, and **RESET $1K**.
+- Phone/desktop seated cameras and look targets drop by the same amount as the felt, so the phone framing and auto-glide Josh liked stay the same.
+- **Reset chips ($1,000)** is at the top of **Settings** (phone/desktop), and the HUD `reset $1,000` stays. Both work any time, including mid-hand (the hand ends and the table clears). The automatic `rebuy $1,000` still appears when you're out of chips.
+
 ## Build
 - `npm install`, `npm run build` (output `dist-local/`, base `/mesa-nights-poker/`)
 - `node scripts/test-rules.mjs` rules + payout unit tests
@@ -74,5 +94,5 @@ An Arizona desert twilight poker lounge for the Meta Quest browser (and phones/d
 - Debug state: `window.__LIR__` (also `window.__LMRI__` / `window.__MNP__`), including `state().music`
 
 ## What's next
-- Josh's headset check on Quest 3 (and Quest 2): desert look, card readability, music level, frame rate.
+- Josh's headset check on Quest 3 (and Quest 2): desert look, card readability in VR with the lower table + tilted cards, table height buttons, reset chips, music level, side bets, frame rate.
 - Optional: Quest 3 color passthrough mixed reality (table on a real desk), strategy coach hints.

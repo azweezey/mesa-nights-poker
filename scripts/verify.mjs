@@ -712,8 +712,284 @@ try {
   check('WebXR: seat/walk bar + thumbstick visible outside XR, hidden by body.xr while presenting', xrCss.before.bar !== 'none' && xrCss.before.stick !== 'none' && xrCss.during.bar === 'none' && xrCss.during.stick === 'none', JSON.stringify(xrCss));
   check('WebXR: sessionstart adds body.xr and sessionend restores the non-XR view', /sessionstart['"],\s*\(\)\s*=>\s*\{[^}]*classList\.add\(['"]xr['"]\)/.test(src) && /sessionend['"],\s*\(\)\s*=>\s*\{[^}]*classList\.remove\(['"]xr['"]\)/.test(src));
   await fctx.close();
+// ---------- side bets: Settings toggles, betting pills, deal + showdown resolution, layout ----------
+{
+  const trayHits = (page) => page.evaluate(() => {
+    const tray = document.getElementById('tray');
+    const box = tray.querySelector('.traybox');
+    if (tray.hidden || !box) return { vis: false, hits: [], off: false, badges: [] };
+    const tr = box.getBoundingClientRect();
+    const others = [...document.querySelectorAll('#top button, #top .stat, #bottom button, #viewbar button, #stick')].filter((e) => e.getBoundingClientRect().width > 0 && !e.hidden);
+    const hits = others.filter((e) => { const b = e.getBoundingClientRect(); return tr.left < b.right - 1 && b.left < tr.right - 1 && tr.top < b.bottom - 1 && b.top < tr.bottom - 1; }).map((e) => e.id || e.dataset.seat || e.textContent.trim());
+    const off = tr.left < -0.5 || tr.right > innerWidth + 0.5 || tr.top < -0.5 || tr.bottom > innerHeight + 0.5;
+    const badges = [...box.querySelectorAll('.sbb')].map((b) => b.dataset.side + ':' + b.textContent.trim());
+    return { vis: true, hits, off, badges, top: Math.round(tr.top) };
+  });
+  const pills = (page) => page.$$eval('#sidebets button', (els) => els.map((e) => e.dataset.side + '=' + e.querySelector('.sv').textContent.trim()));
+  const toggles = (page) => page.$$eval('#sidebet-toggles button', (els) => els.map((e) => e.dataset.side + '=' + e.textContent.trim()));
+  const RIG = ['7H', '8H', '9H', 'QH', 'QD', 'QS', 'KH', 'KD', '2C', 'JH', 'TH'];
+  const ALL = ['desertTrio', 'sunsetBoard', 'monsoon', 'heatWave', 'tripleMesa'];
+
+  for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }], ['desktop', { viewport: { width: 1280, height: 800 } }]]) {
+    const sctx = await browser.newContext(opts);
+    const sp = await sctx.newPage();
+    const serr = [];
+    watch(sp, serr);
+    const tap = (sel) => (label === 'phone' ? sp.tap(sel) : sp.click(sel));
+    await sp.goto(url, { waitUntil: 'load' });
+    await sp.evaluate(() => localStorage.clear());
+    await boot(sp);
+
+    // defaults
+    let s = await state(sp);
+    check(label + ' side bets: default active = Desert Trio + Sunset Board (Monsoon, Heat Wave, Triple Mesa off)', JSON.stringify(s.sideActive) === JSON.stringify({ desertTrio: true, sunsetBoard: true, monsoon: false, heatWave: false, tripleMesa: false }), JSON.stringify(s.sideActive));
+    let pl = await pills(sp);
+    check(label + ' side bets: betting shows only the 2 default pills, both off', pl.join() === 'desertTrio=off,sunsetBoard=off' && await sp.isVisible('#sidebets'), pl.join());
+    check(label + ' side bets: default deal stays $225', (await sp.textContent('#deal')).trim() === 'deal $225');
+
+    // settings picker
+    await tap('#settings-btn');
+    const tg = await toggles(sp);
+    check(label + ' settings: Active Side Bets lists all 5 with on/off pills (Trio + Sunset on)', tg.join() === 'desertTrio=on,sunsetBoard=on,monsoon=off,heatWave=off,tripleMesa=off', tg.join());
+    const descs = await sp.$$eval('#sidebet-toggles .sbrow', (els) => els.map((e) => e.querySelector('b').textContent + ' — ' + e.querySelector('small').textContent));
+    check(label + ' settings: each side bet has a 1-line description; Triple Mesa says 3-hand mode only', descs.length === 5 && descs.every((d) => d.includes('—')) && /3-hand mode only/.test(descs[4]), descs.join(' | '));
+    const sheetFit = await sp.evaluate(() => { const sh = document.querySelector('#settings .sheet').getBoundingClientRect(); const rows = [...document.querySelectorAll('#settings button, #settings .sbrow')].map((e) => e.getBoundingClientRect()); return { off: sh.left < 0 || sh.right > innerWidth || sh.top < 0 || sh.bottom > innerHeight, rowsOff: rows.filter((r) => r.left < 0 || r.right > innerWidth).length }; });
+    check(label + ' settings: sheet + side-bet rows fit on screen', !sheetFit.off && sheetFit.rowsOff === 0, JSON.stringify(sheetFit));
+    if (label === 'phone') await sp.screenshot({ path: path.join(proofDir, 'phone-settings-sidebets.png') });
+    for (const id of ['monsoon', 'heatWave', 'tripleMesa']) await tap('#sidebet-toggles button[data-side="' + id + '"]');
+    check(label + ' settings: turning on Monsoon, Heat Wave, Triple Mesa', (await toggles(sp)).every((t) => t.endsWith('=on')), (await toggles(sp)).join());
+    await tap('#sidebet-toggles button[data-side="sunsetBoard"]');
+    check(label + ' settings: turning Sunset Board off', (await toggles(sp)).includes('sunsetBoard=off'));
+    await tap('#sidebet-toggles button[data-side="sunsetBoard"]');
+    await tap('#settings-close');
+    pl = await pills(sp);
+    check(label + ' side bets: all 5 pills show during betting when all are enabled', pl.join() === ALL.map((id) => id + '=off').join(), pl.join());
+    let lay = await hudLayout(sp);
+    const pillLay = await sp.evaluate(() => { const ps = [...document.querySelectorAll('#sidebets button')].map((e) => e.getBoundingClientRect()); const others = [...document.querySelectorAll('#hands button, #chips button, #actions button, #viewbar button, #top button, #top .stat')].filter((e) => e.getBoundingClientRect().width > 0); const hits = []; for (const p of ps) for (const o of others) { const b = o.getBoundingClientRect(); if (p.left < b.right - 1 && b.left < p.right - 1 && p.top < b.bottom - 1 && b.top < p.bottom - 1) hits.push(o.id || o.textContent.trim()); } return { hits, off: ps.filter((p) => p.left < 0 || p.right > innerWidth || p.bottom > innerHeight).length, n: ps.length }; });
+    check(label + ' side bets: 5 pills on screen, no overlap with HUD controls', pillLay.n === 5 && pillLay.hits.length === 0 && pillLay.off === 0 && lay.overlaps.length === 0 && lay.off.length === 0, JSON.stringify({ pillLay, lay }));
+
+    // persistence
+    await sp.reload();
+    await sp.waitForFunction(() => Boolean(window.__LIR__), null, { timeout: 90000 });
+    await sp.waitForTimeout(400);
+    s = await state(sp);
+    check(label + ' settings: active side bets persist across reload (all 5 on)', ALL.every((id) => s.sideActive[id]) && (await pills(sp)).length === 5, JSON.stringify(s.sideActive));
+
+    // paytable marks active side bets
+    await tap('#paytable-btn');
+    const pt = await sp.$$eval('#paytable-sidebets .sbpay', (els) => els.map((e) => e.dataset.side + '=' + (e.querySelector('.on') ? 'active' : 'off') + ':' + e.querySelectorAll('tr').length));
+    check(label + ' paytable: Side Bets section lists all 5 with payouts, all marked active', pt.join() === 'desertTrio=active:5,sunsetBoard=active:3,monsoon=active:7,heatWave=active:3,tripleMesa=active:2', pt.join());
+    await tap('#paytable-close');
+
+    // placing side bets: cycle OFF -> $5
+    for (const id of ALL) await tap('#sidebets button[data-side="' + id + '"]');
+    pl = await pills(sp);
+    s = await state(sp);
+    check(label + ' side bets: tapping each pill sets $5 (per-hand ones show ×3)', pl.join() === 'desertTrio=$5 ×3,sunsetBoard=$5,monsoon=$5 ×3,heatWave=$5 ×3,tripleMesa=$5' && s.sideCost === 55 && s.dealCost === 280, pl.join() + ' deal=' + s.dealCost);
+    check(label + ' side bets: deal button shows $280 (main $225 + side $55)', (await sp.textContent('#deal')).trim() === 'deal $280', await sp.textContent('#deal'));
+    await tap('#sidebets button[data-side="sunsetBoard"]');
+    s = await state(sp);
+    check(label + ' side bets: second tap cycles $5 -> $10', s.sideWager.sunsetBoard === 10 && s.dealCost === 285, 'deal=' + s.dealCost);
+    await tap('#sidebets button[data-side="sunsetBoard"]');
+    await tap('#sidebets button[data-side="sunsetBoard"]');
+    s = await state(sp);
+    check(label + ' side bets: $10 -> $25 -> OFF', s.sideWager.sunsetBoard === 0, 'wager=' + s.sideWager.sunsetBoard);
+    await tap('#sidebets button[data-side="sunsetBoard"]');
+    s = await state(sp);
+    check(label + ' side bets: back to $5', s.sideWager.sunsetBoard === 5 && s.dealCost === 280);
+    if (label === 'phone') await sp.screenshot({ path: path.join(proofDir, 'phone-betting-sidebets.png') });
+
+    // Triple Mesa 3-hand only
+    await tap('#hands [data-hands="2"]');
+    pl = await pills(sp);
+    s = await state(sp);
+    check(label + ' side bets: 2h hides Triple Mesa and per-hand pills show ×2', !pl.some((p) => p.startsWith('tripleMesa')) && pl.includes('desertTrio=$5 ×2') && s.dealCost === 150 + 10 + 5 + 10 + 10, pl.join() + ' deal=' + s.dealCost);
+    await tap('#hands [data-hands="3"]');
+    check(label + ' side bets: back to 3h restores Triple Mesa pill', (await pills(sp)).some((p) => p.startsWith('tripleMesa')));
+
+    // deal: Desert Trio resolves immediately
+    await sp.evaluate((r) => window.__LIR__.rig(r), RIG);
+    await tap('#deal');
+    await waitIdle(sp, 'decision1');
+    await sp.waitForTimeout(600);
+    s = await state(sp);
+    const trio = s.sideResults.filter((r) => r.id === 'desertTrio');
+    check(label + ' side bets: deal charges $280, Desert Trio pays on the deal (SF +$205, trips +$155, pair +$10) -> $1,090', s.bankroll === 1090 && trio.length === 3 && trio.map((r) => r.returned).join() === '205,155,10', 'bankroll=' + s.bankroll + ' ' + trio.map((r) => r.text).join(' | '));
+    check(label + ' side bets: side-bet pills hidden during the round', !(await sp.isVisible('#sidebets')));
+    let ti = await trayHits(sp);
+    check(label + ' side bets: Desert Trio readout badges in the card tray before the first decision', ti.vis && ti.badges.length === 3 && ti.badges.every((b) => b.startsWith('desertTrio')) && /Str\. Flush 40:1 \+\$205/.test(ti.badges[0]), ti.badges.join(' | '));
+    check(label + ' side bets: decision tray with Desert Trio readout has no HUD overlap / off-screen', !ti.off && ti.hits.length === 0, JSON.stringify(ti));
+    if (label === 'phone') await sp.screenshot({ path: path.join(proofDir, 'phone-desert-trio-deal.png') });
+
+    for (let i = 0; i < 6; i++) { await tap('#ride'); await waitIdle(sp); }
+    await sp.waitForTimeout(600);
+    s = await state(sp);
+    const ids = s.sideResults.map((r) => r.id + (r.spot ? ':' + r.spot : '') + '=' + r.odds);
+    check(label + ' side bets: showdown resolves Sunset Board, Monsoon, Heat Wave, Triple Mesa', s.phase === 'showdown' && ids.join() === 'desertTrio:left=40,desertTrio:center=30,desertTrio:right=1,sunsetBoard=4,monsoon:left=200,monsoon:center=3,monsoon:right=0,heatWave:left=12,heatWave:center=0,heatWave:right=0,tripleMesa=25', ids.join());
+    check(label + ' side bets: final bankroll $17,860', s.bankroll === 17860, 'bankroll=' + s.bankroll);
+    ti = await trayHits(sp);
+    check(label + ' side bets: showdown tray shows all 11 side-bet result badges', ti.badges.length === 11, ti.badges.join(' | '));
+    check(label + ' side bets: showdown tray with all 5 side bets has no HUD overlap / off-screen', !ti.off && ti.hits.length === 0, JSON.stringify(ti));
+    lay = await hudLayout(sp);
+    check(label + ' side bets: showdown HUD no overlaps / off-screen', lay.overlaps.length === 0 && lay.off.length === 0, JSON.stringify(lay));
+    check(label + ' side bets: draw calls < 150 at showdown with all side bets', s.drawCalls < 150, 'drawCalls=' + s.drawCalls);
+    if (label === 'phone') await sp.screenshot({ path: path.join(proofDir, 'phone-showdown-sidebets.png') });
+    else await sp.screenshot({ path: path.join(proofDir, 'desktop-showdown-sidebets.png') });
+
+    // next hand keeps wagers, back to betting pills
+    await tap('#next');
+    await sp.waitForTimeout(300);
+    pl = await pills(sp);
+    check(label + ' side bets: next hand shows the pills again with the same $5 wagers', pl.length === 5 && pl.every((p) => p.includes('=$5')), pl.join());
+
+    // bankroll guard in the UI
+    await sp.evaluate(() => { localStorage.setItem('lir-bankroll-v1', '250'); });
+    await sp.reload();
+    await sp.waitForFunction(() => Boolean(window.__LIR__), null, { timeout: 90000 });
+    await sp.waitForTimeout(400);
+    s = await state(sp);
+    // wagers are not persisted, only the active set; bankroll 250 < 280 needed? wagers reset to 0 -> deal 225
+    check(label + ' side bets: reload keeps active set, side wagers start OFF', s.bankroll === 250 && s.sideCost === 0 && ALL.every((id) => s.sideActive[id]), 'bankroll=' + s.bankroll);
+    for (const id of ALL) await tap('#sidebets button[data-side="' + id + '"]');
+    s = await state(sp);
+    check(label + ' bankroll guard: $250 bankroll skips $5 on Monsoon / Heat Wave ($15 each would make $260+), total $250 = bankroll exactly, deal enabled', s.dealCost === 250 && s.sideWager.monsoon === 0 && s.sideWager.heatWave === 0 && s.sideWager.desertTrio === 5 && s.sideWager.sunsetBoard === 5 && s.sideWager.tripleMesa === 5 && s.canDeal && !(await sp.isDisabled('#deal')), 'deal=' + s.dealCost + ' ' + JSON.stringify(s.sideWager));
+    await tap('#sidebets button[data-side="tripleMesa"]'); // $5 -> $10 = $255 > $250 -> OFF
+    s = await state(sp);
+    check(label + ' bankroll guard: cycling Triple Mesa past what fits returns to OFF (total $245)', s.sideWager.tripleMesa === 0 && s.dealCost === 245, 'wager=' + s.sideWager.tripleMesa + ' deal=' + s.dealCost);
+    await tap('#sidebets button[data-side="sunsetBoard"]'); // $5 -> $10 = $250 exactly, allowed
+    s = await state(sp);
+    check(label + ' bankroll guard: Sunset Board $10 fits exactly ($250) and is allowed', s.sideWager.sunsetBoard === 10 && s.dealCost === 250 && s.canDeal, 'deal=' + s.dealCost);
+    await tap('#sidebets button[data-side="sunsetBoard"]'); // $10 -> $25 = $265 > $250 -> OFF
+    s = await state(sp);
+    check(label + ' bankroll guard: Sunset Board $25 ($265) does not fit, pill goes OFF (total $240)', s.sideWager.sunsetBoard === 0 && s.dealCost === 240, 'deal=' + s.dealCost);
+    await tap('#sidebets button[data-side="desertTrio"]'); // $5 -> $10 x3 = $30 -> $255 > $250 -> OFF
+    s = await state(sp);
+    check(label + ' bankroll guard: Desert Trio $10 per hand ($30) does not fit, pill goes OFF (total $225)', s.sideWager.desertTrio === 0 && s.dealCost === 225 && s.sideCost === 0, 'deal=' + s.dealCost);
+    await sp.evaluate(() => { localStorage.setItem('lir-bankroll-v1', '230'); });
+    await sp.reload();
+    await sp.waitForFunction(() => Boolean(window.__LIR__), null, { timeout: 90000 });
+    await sp.waitForTimeout(400);
+    await tap('#hands [data-hands="1"]');
+    await tap('#chips [data-unit="100"]');
+    s = await state(sp);
+    check(label + ' bankroll guard: 1h at $100 = $300 > $230 bankroll, deal disabled', s.dealCost === 300 && !s.canDeal && (await sp.isDisabled('#deal')), 'deal=' + s.dealCost);
+    await tap('#chips [data-unit="25"]');
+
+    // disable all side bets -> clean table
+    await tap('#settings-btn');
+    for (const id of ALL) if ((await sp.$eval('#sidebet-toggles button[data-side="' + id + '"]', (e) => e.getAttribute('aria-pressed'))) === 'true') await tap('#sidebet-toggles button[data-side="' + id + '"]');
+    await tap('#settings-close');
+    check(label + ' settings: all side bets off hides the pill row', !(await sp.isVisible('#sidebets')) && (await sp.$$eval('#sidebets button', (e) => e.length)) === 0);
+    await sp.reload();
+    await sp.waitForFunction(() => Boolean(window.__LIR__), null, { timeout: 90000 });
+    s = await state(sp);
+    check(label + ' settings: all-off selection persists across reload', SIDE_ALL_OFF(s), JSON.stringify(s.sideActive));
+    check(label + ' side bets: 0 console errors, page errors, failed requests', serr.length === 0, serr.join(' | '));
+    await sctx.close();
+  }
+}
+function SIDE_ALL_OFF(s) { return Object.values(s.sideActive).every((v) => v === false); }
+
+
+// ---------- VR ergonomics (lower table, tilted cards, VR seat set back) + always-available reset chips ----------
+{
+  const ergo = (page) => page.evaluate(() => window.__LIR__.ergo());
+  const RIG = ['7H', '8H', '9H', 'QH', 'QD', 'QS', 'KH', 'KD', '2C', 'JH', 'TH'];
+  for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }], ['desktop', { viewport: { width: 1280, height: 800 } }]]) {
+    const ectx = await browser.newContext(opts);
+    const ep = await ectx.newPage();
+    const eerr = [];
+    watch(ep, eerr);
+    const tap = (sel) => (label === 'phone' ? ep.tap(sel) : ep.click(sel));
+    await ep.goto(url, { waitUntil: 'load' });
+    await ep.evaluate(() => localStorage.clear());
+    await boot(ep);
+    let e = await ergo(ep);
+    check(label + ' ergonomics: felt lowered to 0.75 m (MID), foot/base still rest on y=0, pedestal column meets the base', Math.abs(e.feltY - 0.75) < 1e-6 && Math.abs(e.felt.max - 0.75) < 0.002 && e.foot.min === 0 && Math.abs(e.column.min - e.base.max) < 0.002 && e.column.max >= 0.59, JSON.stringify({ feltY: e.feltY, felt: e.felt, column: e.column, base: e.base, foot: e.foot }));
+    check(label + ' ergonomics: dealt 3D cards tilted ~16° up toward the seated player', Math.abs(e.cardPitchDeg - 16) < 0.01, 'pitch=' + e.cardPitchDeg);
+
+    // reset chips in Settings
+    await tap('#settings-btn');
+    check(label + ' reset: Settings has a prominent "reset chips ($1,000)" button near the top, enabled while betting', await ep.isVisible('#reset-settings') && !(await ep.isDisabled('#reset-settings')) && /reset chips \(\$1,000\)/.test(await ep.textContent('#reset-settings')));
+    const pos = await ep.evaluate(() => { const r = document.getElementById('reset-settings').getBoundingClientRect(); const sfx = document.getElementById('mute').getBoundingClientRect(); const sh = document.querySelector('#settings .sheet').getBoundingClientRect(); return { top: Math.round(r.top), aboveSfx: r.bottom <= sfx.top + 1, h: Math.round(r.height), inSheet: r.left >= sh.left && r.right <= sh.right, onScreen: sh.top >= 0 && sh.bottom <= innerHeight }; });
+    check(label + ' reset: Settings reset button sits above Table SFX, big tap target, sheet fits on screen', pos.aboveSfx && pos.h >= 44 && pos.inSheet && pos.onScreen, JSON.stringify(pos));
+    await tap('#settings-close');
+    await ep.evaluate((r) => window.__LIR__.rig(r), RIG);
+    await tap('#deal');
+    await waitIdle(ep, 'decision1');
+    await ep.waitForTimeout(500);
+    let s = await state(ep);
+    check(label + ' reset: bankroll spent on deal ($775)', s.bankroll === 775, 'bankroll=' + s.bankroll);
+    // dealt cards in view
+    e = await ergo(ep);
+    const vw = await view(ep);
+    if (label === 'desktop') {
+      const inside = e.cards.length === 11 && e.cards.every((c) => c.left >= 0 && c.right <= e.vw && c.top >= 0 && c.bottom <= e.vh && !c.behind);
+      check('desktop ergonomics: default seated view projects all 9 hole cards + 2 shared cards inside the viewport', inside && vw.seat === 'center', JSON.stringify(e.cards.map((c) => c.label + ':' + Math.round(c.left) + '-' + Math.round(c.right) + '/' + Math.round(c.top) + '-' + Math.round(c.bottom))));
+    } else {
+      const left = e.cards.filter((c) => c.label.startsWith('left'));
+      const inside = left.length === 3 && left.every((c) => c.left >= 0 && c.right <= e.vw && c.top >= 0 && c.bottom <= e.vh && !c.behind);
+      check('phone: decision still glides to the active hand seat (unchanged phone camera behavior)', vw.seat === 'left', 'seat=' + vw.seat);
+      check('phone ergonomics: active hand 3D cards project inside the viewport in the seated decision view', inside, JSON.stringify(left.map((c) => Math.round(c.left) + '-' + Math.round(c.right) + '/' + Math.round(c.top) + '-' + Math.round(c.bottom))));
+    }
+    await tap('#settings-btn');
+    check(label + ' reset: Settings reset stays enabled mid-hand (during decisions)', !(await ep.isDisabled('#reset-settings')));
+    await tap('#reset-settings');
+    await ep.waitForTimeout(300);
+    s = await state(ep);
+    check(label + ' reset: mid-hand reset restores $1,000 and returns to betting with a clear table', s.bankroll === 1000 && s.phase === 'betting' && s.spots.length === 0 && (await ep.textContent('#bankroll')).trim() === '$1,000', 'bankroll=' + s.bankroll + ' phase=' + s.phase);
+    await tap('#settings-close');
+    await ep.evaluate((r) => window.__LIR__.rig(r), RIG);
+    await tap('#deal');
+    await waitIdle(ep, 'decision1');
+    for (let i = 0; i < 6; i++) { await tap('#ride'); await waitIdle(ep); }
+    await ep.waitForTimeout(400);
+    s = await state(ep);
+    const before = s.bankroll;
+    await tap('#settings-btn');
+    check(label + ' reset: Settings reset enabled at showdown', !(await ep.isDisabled('#reset-settings')));
+    await tap('#reset-settings');
+    await ep.waitForTimeout(300);
+    s = await state(ep);
+    const stored = await ep.evaluate(() => localStorage.getItem('lir-bankroll-v1'));
+    check(label + ' reset: Settings reset at showdown restores $1,000, back to betting, HUD + localStorage updated', before !== 1000 && s.bankroll === 1000 && s.phase === 'betting' && (await ep.textContent('#bankroll')).trim() === '$1,000' && stored === '1000', 'before=' + before + ' after=' + s.bankroll + ' stored=' + stored);
+    await tap('#settings-close');
+
+    // table height levels (VR TABLE − / + buttons call the same action)
+    const labels3d = await ep.evaluate(() => window.__LIR__.buttonLabels());
+    check(label + ' VR: 3D TABLE −, TABLE + and RESET $1K buttons exist on the felt', 'tableDown' in labels3d && 'tableUp' in labels3d && 'reset' in labels3d, JSON.stringify(labels3d));
+    const visOutside = await ep.evaluate(() => window.__LIR__.buttons().filter((b) => ['tableDown', 'tableUp', 'reset'].includes(b.action)).length);
+    check(label + ' VR: table height + reset 3D buttons hidden outside VR (phone/desktop HUD unchanged)', visOutside === 0, 'visible=' + visOutside);
+    await ep.evaluate(() => window.__LIR__.act('tableDown'));
+    e = await ergo(ep);
+    const low = { lvl: e.tableLevelName, felt: e.felt.max, col: e.column, foot: e.foot.min };
+    await ep.evaluate(() => window.__LIR__.act('tableUp'));
+    await ep.evaluate(() => window.__LIR__.act('tableUp'));
+    e = await ergo(ep);
+    check(label + ' VR: TABLE − lowers to LOW 0.71 m, TABLE + raises to HIGH 0.766 m, pedestal stays on the floor', low.lvl === 'LOW' && Math.abs(low.felt - 0.71) < 0.002 && low.foot === 0 && e.tableLevelName === 'HIGH' && Math.abs(e.felt.max - 0.766) < 0.002 && e.foot.min === 0 && Math.abs(e.column.min - 0.065) < 0.002, JSON.stringify({ low, high: { lvl: e.tableLevelName, felt: e.felt.max } }));
+    await ep.evaluate(() => window.__LIR__.act('tableDown'));
+    e = await ergo(ep);
+    check(label + ' VR: back to MID 0.75 m', e.tableLevelName === 'MID' && Math.abs(e.feltY - 0.75) < 1e-6);
+    await ep.evaluate(() => { window.__LIR__.reset(); });
+    s = await state(ep);
+    check(label + ' reset: HUD reset still works while betting', s.bankroll === 1000);
+    check(label + ' ergonomics + reset: 0 console errors, page errors, failed requests', eerr.length === 0, eerr.join(' | '));
+    await ectx.close();
+  }
+  const src = await (await fetch(new URL((await (await fetch(url)).text()).match(/src="([^"]+\.js)"/)[1], url))).text();
+  const rigSet = src.match(/classList\.add\(['"]xr['"]\)[\s\S]{0,200}?\.position\.set\(0,\s*0,\s*([\w$.]+)\)/);
+  let rigZ = NaN;
+  if (rigSet) {
+    if (/^[\d.]+$/.test(rigSet[1])) rigZ = Number(rigSet[1]);
+    else { const m = src.match(new RegExp('[,;\\s]' + rigSet[1].replace('$', '\\$') + '\\s*=\\s*([\\d.]+)')); if (m) rigZ = Number(m[1]); }
+  }
+  check('VR: seated rig spawns set back from the front rail (z 0.95 instead of 0.62)', rigZ === 0.95, 'rig z=' + rigZ);
+}
+
 } finally {
   await browser.close();
 }
+
+
 console.log('\nSummary: ' + passed + ' passed, ' + failed + ' failed.');
 if (failed) process.exit(1);

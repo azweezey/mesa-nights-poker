@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Game, parseCard, money, START_BANKROLL, rankShort, type Card } from './rules';
+import { Game, parseCard, money, START_BANKROLL, rankShort, SIDE_BETS, SIDE_BET_IDS, DEFAULT_SIDE_ACTIVE, sideBetInfo, type Card } from './rules';
 import { cardAtlas, cardBackTexture, feltTexture, Board, buttonTexture, shadowTexture, desertSlateTexture, horizonTexture, loungeEnvironment, type ButtonStyle } from './textures';
 import { Music, TRACKS, GENRES } from './music';
 import { Sfx } from './audio';
@@ -13,7 +13,20 @@ const SAVE_KEY = 'lir-bankroll-v1';
 
 // ---------- layout (metres, world) ----------
 // Table is rotated so the straight player edge faces +z. Felt: z +0.44 (player edge) .. -0.20 (dealer curve), top y 0.766.
-const FELT_Y = 0.766;
+// Ergonomics: the table top sits at real casino poker-table height (0.75 m). The model was built with the felt at
+// 0.766 m; TABLE_DROP lowers the table top (felt, rail, body, cups) and shortens the pedestal so the foot stays on the floor.
+const FELT_BASE = 0.766; // felt height as modelled
+// VR table height presets (felt height in metres). MID is the default: comfortable seated poker height.
+const TABLE_LEVELS = [0.71, 0.75, 0.766];
+const TABLE_LEVEL_NAMES = ['LOW', 'MID', 'HIGH'];
+let tableLevel = 1;
+let FELT_Y = TABLE_LEVELS[tableLevel];
+let TABLE_DROP = FELT_BASE - FELT_Y;
+let CAM_DROP = TABLE_DROP;
+const VR_SEAT_Z = 0.95; // was 0.62: ~33 cm further back from the front rail // phone/desktop cameras + look targets shift down by the same amount as the felt
+// dealt cards tilt up toward the seated player (~10°) so ranks/suits read without leaning over them
+const CARD_PITCH = THREE.MathUtils.degToRad(16); // ~16° toward the seated player, readable when sitting back in VR
+const CARD_LIFT = 0.019; // half card length x sin(16°) + margin: low edge stays just above the felt // keeps the low edge just above the felt (no z-fighting)
 const CIRCLES = [
   { x: -0.19, z: 0.29, label: '1' },
   { x: 0.0, z: 0.29, label: '2' },
@@ -69,8 +82,8 @@ scene.add(rig);
 // ---------- phone / desktop camera: seats, look, zoom, stand + walk (never used while presenting in WebXR) ----------
 type SeatId = 'left' | 'center' | 'right';
 type ViewMode = 'sit' | 'walk';
-const FOCUS = new THREE.Vector3(0, 0.8, 0.04);      // point on the felt the seated views look at
-const TABLE_LOOK = new THREE.Vector3(0, 0.85, 0.0); // what the standing view looks at
+const FOCUS = new THREE.Vector3(0, 0.8 - CAM_DROP, 0.04);      // point on the felt the seated views look at
+const TABLE_LOOK = new THREE.Vector3(0, 0.85 - CAM_DROP, 0.0); // what the standing view looks at
 const STAND_Y = 1.68;
 const STAND_POS = new THREE.Vector3(0, STAND_Y, 2.35); // standing behind the player side
 const ROOM_LIMIT = 4.4;                              // walls are at +/-5
@@ -111,7 +124,8 @@ function seatBase(id: SeatId) {
   // left/right seats move closer so the focused hand's 3D cards read bigger
   const back = p && multi && id === 'center' ? 0.8 : 0;
   const closer = p && multi && id !== 'center' ? 0.32 : 0;
-  return new THREE.Vector3(x, 1.5 + back * 0.25 - closer * 0.3, 1.5 + back - closer);
+  // camera drops with the table so phone/desktop framing stays exactly as before when the felt is lowered
+  return new THREE.Vector3(x, 1.5 + back * 0.25 - closer * 0.3 - CAM_DROP, 1.5 + back - closer);
 }
 function seatedPos(id: SeatId, z: number) {
   const base = seatBase(id);
@@ -127,7 +141,7 @@ function seatedPos(id: SeatId, z: number) {
 function seatTarget(id: SeatId) {
   if (game.handCount === 1 || id === 'center') return FOCUS;
   const L = spotLayouts(game.handCount).find((l) => l.spot === id);
-  return L ? new THREE.Vector3(L.x * 0.8, 0.8, 0.02) : FOCUS;
+  return L ? new THREE.Vector3(L.x * 0.8, 0.8 - CAM_DROP, 0.02) : FOCUS;
 }
 function seatAngles(id: SeatId) {
   const pos = seatedPos(id, 0);
@@ -492,16 +506,46 @@ function tuneMaterials(root: THREE.Object3D) {
   });
 }
 
+// lower the table top by TABLE_DROP; the pedestal column shrinks from its top so the base/foot stay on the floor
+let tableModel: THREE.Object3D | null = null;
+let trayProp: THREE.Object3D | null = null, shoeProp: THREE.Object3D | null = null;
+let columnBase: { bottom: number; h: number; scaleY: number; posY: number } | null = null;
+function lowerTableTop(table: THREE.Object3D) {
+  tableModel = table;
+  const col = table.getObjectByName('column');
+  if (col) {
+    const box = new THREE.Box3().setFromObject(col);
+    columnBase = { bottom: box.min.y, h: box.max.y - box.min.y, scaleY: col.scale.y, posY: col.position.y };
+  }
+  applyTableDrop();
+}
+function applyTableDrop() {
+  if (!tableModel) return;
+  for (const name of ['felt', 'rail', 'body', 'band', 'cups', 'collar']) {
+    const o = tableModel.getObjectByName(name);
+    if (o) o.position.y = -TABLE_DROP;
+  }
+  const col = tableModel.getObjectByName('column');
+  if (col && columnBase) {
+    const k = (columnBase.h - TABLE_DROP) / columnBase.h;
+    col.scale.y = columnBase.scaleY * k;
+    col.position.y = columnBase.posY + columnBase.bottom * (1 - k); // keep the column bottom where it was
+  }
+  tableModel.updateMatrixWorld(true);
+}
+
 async function loadModels() {
   const [table, props] = await Promise.all([loadGlb(BASE + 'models/poker-table.glb'), loadGlb(BASE + 'models/casino-props.glb')]);
   modelsLoaded['poker-table.glb'] = true;
   modelsLoaded['casino-props.glb'] = true;
   tuneMaterials(table); tuneMaterials(props);
   table.rotation.y = Math.PI; // straight edge toward the player (+z)
+  lowerTableTop(table);
   scene.add(table);
 
   const tray = props.getObjectByName('tray')!;
   const shoe = props.getObjectByName('shoe')!;
+  trayProp = tray; shoeProp = shoe;
   const lamp = props.getObjectByName('lamp')!;
   // tray + shoe sit on the felt near the dealer curve
   tray.position.set(-0.5, FELT_Y, -0.06);
@@ -568,6 +612,7 @@ class CardView {
     back.position.y = -0.0008;
     const edge = new THREE.Mesh(new THREE.BoxGeometry(CARD_W - 0.001, 0.0012, CARD_H - 0.001), edgeMat);
     this.flip.add(this.front, back, edge);
+    this.flip.rotation.x = CARD_PITCH; // tilt the face up toward the player seat
     this.root.add(this.flip);
     this.root.visible = false;
     scene.add(this.root);
@@ -738,19 +783,20 @@ function updateSpotMarkers() {
 // ---------- board + 3D buttons ----------
 const board = new Board();
 const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 0.8), new THREE.MeshBasicMaterial({ map: board.texture }));
-boardMesh.position.set(0, 0.95, -1.25);
+boardMesh.position.set(0, 0.95 - TABLE_DROP, -1.25);
 boardMesh.scale.setScalar(0.74);
 scene.add(boardMesh);
-const frame = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.88, 0.03), new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.45 }));
-frame.position.set(0, 0.95, -1.27);
-frame.scale.setScalar(0.74);
-(frame.material as THREE.MeshStandardMaterial).color.set('#6e3a22');
-scene.add(frame);
+const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.88, 0.03), new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.45 }));
+boardFrame.position.set(0, 0.95 - TABLE_DROP, -1.27);
+boardFrame.scale.setScalar(0.74);
+(boardFrame.material as THREE.MeshStandardMaterial).color.set('#6e3a22');
+scene.add(boardFrame);
 
-type Action = 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext';
+type Action = 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset';
 interface Btn3D { action: Action; mesh: THREE.Mesh; label: string; style: ButtonStyle; active: boolean; enabled: boolean }
 const buttons: Btn3D[] = [];
 const buttonRoot = new THREE.Group();
+buttonRoot.position.y = -TABLE_DROP;
 scene.add(buttonRoot);
 function makeButton(action: Action, label: string, style: ButtonStyle, x: number, y: number, z: number, w = 0.2, h = 0.075) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: buttonTexture(label, style), transparent: true }));
@@ -778,6 +824,10 @@ makeButton('pull', 'PULL BET', 'red', -0.8, 0.93, 0.2, 0.22, 0.075); // floating
 makeButton('ride', 'HOLD BET', 'green', 0.8, 0.93, 0.2, 0.22, 0.075);
 makeButton('next', 'NEXT HAND', 'gold', 0, 0.99, 0.2, 0.24, 0.08);
 makeButton('rebuy', 'REBUY $1,000', 'gold', 0, 0.99, 0.2, 0.28, 0.08);
+// VR-only utility row on the dealer side of the felt: table height -/+ and an always-there RESET $1K
+makeButton('tableDown', 'TABLE −', 'dark', -0.2, 0.8, -0.2, 0.15, 0.06);
+makeButton('tableUp', 'TABLE +', 'dark', 0.0, 0.8, -0.2, 0.15, 0.06);
+makeButton('reset', 'RESET $1K', 'dark', 0.22, 0.8, -0.2, 0.17, 0.06);
 
 function refreshButton(b: Btn3D, label: string, visible: boolean, enabled = true, active = false) {
   b.mesh.visible = visible;
@@ -799,6 +849,13 @@ try {
   const saved = Number(localStorage.getItem(SAVE_KEY));
   if (Number.isFinite(saved) && saved >= 0 && localStorage.getItem(SAVE_KEY) !== null) game.bankroll = saved;
 } catch { /* ignore */ }
+// side bets switched on in Settings (persisted); default Desert Trio + Sunset Board
+const SIDE_KEY = 'mnp-sidebets-v1';
+try {
+  const saved = JSON.parse(localStorage.getItem(SIDE_KEY) ?? 'null');
+  if (saved && typeof saved === 'object') for (const id of SIDE_BET_IDS) if (typeof saved[id] === 'boolean') game.sideActive[id] = saved[id];
+} catch { /* ignore */ }
+function saveSideActive() { try { localStorage.setItem(SIDE_KEY, JSON.stringify(game.sideActive)); } catch { /* ignore */ } }
 drawFeltMarks(game.handCount);
 const sfx = new Sfx();
 const music = new Music(BASE);
@@ -864,7 +921,7 @@ function dealHand() {
     const delay = order * 0.11;
     tween(0.36, (k) => {
       const e = ease(k);
-      c.root.position.lerpVectors(from, new THREE.Vector3(pose.x, FELT_Y + 0.002, pose.z), e);
+      c.root.position.lerpVectors(from, new THREE.Vector3(pose.x, FELT_Y + 0.002 + CARD_LIFT, pose.z), e);
       c.root.position.y += Math.sin(e * Math.PI) * 0.08;
       c.root.rotation.y = 0.4 + (pose.rot - 0.4) * e;
     }, delay, () => sfx.card());
@@ -880,7 +937,11 @@ function dealHand() {
     for (let i = 0; i < 3; i++) chipTarget[st.spot][i] = 1;
   }
   game.community.forEach((card, i) => fly(communityViews[i], card, commPose(i), false, false));
-  tween(0.01, () => {}, order * 0.11 + 0.75, () => { busy = false; refresh(); followDecision(); });
+  tween(0.01, () => {}, order * 0.11 + 0.75, () => {
+    busy = false;
+    if (game.desertTrioWon) sfx.win(game.sideResults.some((r) => r.id === 'desertTrio' && r.odds >= 30));
+    refresh(); followDecision();
+  });
   refresh();
 }
 
@@ -889,8 +950,8 @@ function flipCommunity(idx: number, after: () => void) {
   busy = true;
   tween(0.45, (k) => {
     c.flip.rotation.z = Math.PI * (1 - ease(k));
-    c.root.position.y = FELT_Y + 0.002 + Math.sin(k * Math.PI) * 0.05;
-  }, 0, () => { c.faceUp = true; c.root.position.y = FELT_Y + 0.002; sfx.flip(); after(); });
+    c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + Math.sin(k * Math.PI) * 0.05;
+  }, 0, () => { c.faceUp = true; c.root.position.y = FELT_Y + 0.002 + CARD_LIFT; sfx.flip(); after(); });
 }
 
 function decide(pull: boolean) {
@@ -927,11 +988,13 @@ function showResult() {
     for (const i of r.hand.winning) {
       const c = i < 3 ? hole[st.spot][i] : communityViews[i - 3];
       const base = c.root.scale.x;
-      tween(0.35, (k) => { c.lift = ease(k) * 0.012; c.root.position.y = FELT_Y + 0.002 + c.lift; });
+      tween(0.35, (k) => { c.lift = ease(k) * 0.012; c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift; });
       void base; void L;
     }
   }
-  if (anyWin) sfx.win(big); else sfx.lose();
+  const sideWin = game.sideResults.some((r) => r.when === 'showdown' && r.odds > 0);
+  if (game.sideResults.some((r) => r.when === 'showdown' && r.odds >= 25)) big = true;
+  if (anyWin || sideWin) sfx.win(big); else sfx.lose();
   refresh();
   followDecision();
 }
@@ -953,11 +1016,51 @@ function rebuy() {
   refresh();
 }
 
+// reset / top up to $1,000: always available (betting, mid-hand, showdown). Mid-hand it ends the hand and clears the table.
+function canReset(): boolean { return !busy; }
 function resetBankroll() {
+  if (!canReset()) return;
   game.bankroll = START_BANKROLL;
   if (game.phase === 'showdown') game.nextHand();
-  if (game.phase === 'betting') clearTable();
+  else if (game.phase === 'decision1' || game.phase === 'decision2') {
+    game.phase = 'betting';
+    game.spots = [];
+    game.community = [];
+    game.revealed = [false, false];
+    game.activeIndex = 0;
+    game.sideResults = [];
+    game.sidePlaced = [];
+    game.message = game.bettingMessage();
+  }
+  clearTable();
+  for (const spot of SPOTS) badges[spot].visible = false;
+  manualSeat = false;
   save();
+  refresh();
+}
+
+// VR table height: LOW / MID / HIGH. Everything anchored to the felt moves with it; phone/desktop cameras follow too.
+function setTableLevel(n: number) {
+  const next = Math.max(0, Math.min(TABLE_LEVELS.length - 1, n));
+  if (next === tableLevel) return;
+  tableLevel = next;
+  FELT_Y = TABLE_LEVELS[tableLevel];
+  TABLE_DROP = FELT_BASE - FELT_Y;
+  CAM_DROP = TABLE_DROP;
+  applyTableDrop();
+  if (trayProp) trayProp.position.y = FELT_Y;
+  if (shoeProp) shoeProp.position.y = FELT_Y;
+  feltMarks.position.y = FELT_Y + 0.0012;
+  SHOE_POS.y = FELT_Y + 0.06;
+  buttonRoot.position.y = -TABLE_DROP;
+  boardMesh.position.y = 0.95 - TABLE_DROP;
+  boardFrame.position.y = 0.95 - TABLE_DROP;
+  for (const spot of SPOTS) for (const c of hole[spot]) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
+  for (const c of communityViews) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
+  FOCUS.y = 0.8 - CAM_DROP;
+  TABLE_LOOK.y = 0.85 - CAM_DROP;
+  if (!renderer.xr.isPresenting) placeCamera();
+  sfx.click();
   refresh();
 }
 
@@ -988,6 +1091,9 @@ function act(a: Action) {
     case 'mute': sfx.toggle(); refresh(); break;
     case 'music': music.toggle(); refresh(); break;
     case 'musicNext': music.next(); refresh(); break;
+    case 'tableDown': setTableLevel(tableLevel - 1); break;
+    case 'tableUp': setTableLevel(tableLevel + 1); break;
+    case 'reset': resetBankroll(); break;
   }
 }
 
@@ -1019,18 +1125,36 @@ function updateTray() {
       const badge = win && r ? r.hand.name + ' +' + money(r.returned) : 'No win';
       html += '<div class="srow" data-spot="' + st.spot + '"><span class="sname">' + st.spot.toUpperCase() + '</span><div class="grp">' + cards + '</div><span class="badge ' + (win ? 'win' : 'lose') + '">' + badge + '</span></div>';
     }
-    html += '</div>';
+    html += sideBadgesHtml() + '</div>';
   } else {
     const cur = game.current ?? game.spots[0];
     const idx = game.spots.indexOf(cur);
     const label = game.spots.length > 1 ? cur.spot.toUpperCase() + '<small>HAND ' + (idx + 1) + '/' + game.spots.length + '</small>' : 'YOUR<small>CARDS</small>';
     html = '<div class="traybox"><div class="tlabel" data-spot="' + cur.spot + '">' + label + '</div><div class="grp">' + cur.cards.map((c) => pcHtml(rankKey(c))).join('') + '</div>' +
-      '<div class="div"></div><div class="col"><div class="grp">' + comm.map((k) => pcHtml(k)).join('') + '</div><div class="clbl">SHARED</div></div></div>';
+      '<div class="div"></div><div class="col"><div class="grp">' + comm.map((k) => pcHtml(k)).join('') + '</div><div class="clbl">SHARED</div></div>' + sideBadgesHtml() + '</div>';
   }
   const sig = p + html;
   if (sig !== traySig) { traySig = sig; tray.innerHTML = html; }
   tray.classList.toggle('show', p === 'showdown');
   positionTray();
+}
+// side-bet result badges: Desert Trio right after the deal, the showdown side bets at showdown
+const shortHit = (h: string) => h.replace('Straight Flush', 'Str. Flush').replace('Three of a Kind', 'Trips').replace('Four of a Kind', 'Quads').replace('Suited Connectors', 'Suited Conn.').replace('All Court / Ace Cards', 'All Court/Ace').replace('All Same Suit', 'Same Suit').replace(/^All 3 win, (\d) Two Pair\+$/, 'all 3 win, $1 strong').replace('All 3 hands win', 'all 3 win');
+function desertTrioBoardLine(): string {
+  const rs = game.sideResults.filter((r) => r.when === 'deal');
+  const paid = rs.reduce((n, r) => n + r.returned, 0);
+  const hits = rs.filter((r) => r.odds > 0).map((r) => (r.spot ? r.spot.toUpperCase() + ' ' : '') + r.hit.toUpperCase() + ' ' + r.odds + ':1');
+  return hits.length ? 'DESERT TRIO: ' + hits.join(' · ') + '  ·  PAID +' + money(paid) : 'DESERT TRIO: NO WIN';
+}
+function sideBadgesHtml(): string {
+  const res = game.sideResults.filter((r) => game.phase === 'showdown' || r.when === 'deal');
+  if (!res.length) return '';
+  return '<div class="sbread" data-side-results="' + res.length + '">' + res.map((r) => {
+    const win = r.odds > 0;
+    const who = r.name + (r.spot && game.spots.length > 2 ? ' ' + r.spot[0].toUpperCase() : r.spot ? ' ' + r.spot : '');
+    const txt = win ? who + ' · ' + shortHit(r.hit) + ' ' + r.odds + ':1 +' + money(r.returned) : who + ' · no win';
+    return '<span class="sbb ' + (win ? 'win' : 'lose') + '" data-side="' + r.id + '">' + txt + '</span>';
+  }).join('') + '</div>';
 }
 function positionTray() {
   const bottom = $('bottom').getBoundingClientRect();
@@ -1049,7 +1173,10 @@ function refresh() {
   const total = game.dealCost;
 
   $('bankroll').textContent = money(game.bankroll);
-  $('stake').textContent = money(betting ? 0 : game.activeStake);
+  const sideStillUp = game.sidePlaced.reduce((n, p) => n + (sideBetInfo(p.id).perHand ? p.wager * p.hands : p.wager), 0)
+    - game.sideResults.reduce((n, r) => n + r.wager, 0); // side bets not resolved yet
+  $('stake').textContent = money(betting ? 0 : game.activeStake + Math.max(0, sideStillUp));
+  updateSideBetPills(betting && !rebuyNeeded);
   let status = game.message;
   if (busy && p === 'decision1' && SPOTS.some((sp) => hole[sp][0].root.visible)) status = 'dealing…';
   if (busy && p === 'showdown') status = 'flipping the last card…';
@@ -1073,6 +1200,8 @@ function refresh() {
   nextBtn.hidden = !show || rebuyNeeded || busy;
   rebuyBtn.hidden = !(rebuyNeeded && !busy);
   ($('mute') as HTMLButtonElement).textContent = sfx.muted ? 'sfx off' : 'sfx on';
+  ($('reset-settings') as HTMLButtonElement).disabled = !canReset();
+  ($('reset') as HTMLButtonElement).disabled = !canReset();
   updateMusicHud();
   for (const b of document.querySelectorAll<HTMLButtonElement>('#hands button')) {
     const n = Number(b.dataset.hands);
@@ -1093,6 +1222,9 @@ function refresh() {
       case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
       case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
+      case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
+      case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
+      case 'reset': refreshButton(b, 'RESET $1K', renderer.xr.isPresenting, canReset()); break;
       case 'hands1': case 'hands2': case 'hands3': {
         const n = Number(b.action.slice(5));
         refreshButton(b, n + 'H', betting, !busy, n === game.handCount);
@@ -1114,6 +1246,7 @@ function refresh() {
   const cur = game.current;
   const handTag = multi && cur ? 'HAND ' + (game.activeIndex + 1) + '/' + game.spots.length + ' (' + cur.spot.toUpperCase() + '): ' : '';
   if (p === 'decision1') { head = handTag + (multi ? '' : 'YOUR 3 CARDS: ') + 'PULL BET 1 OR HOLD BET'; detail = 'on table ' + money(game.activeStake) + '  ·  bankroll ' + money(game.bankroll); }
+  if (p === 'decision1' && game.sideResults.length) detail = desertTrioBoardLine();
   if (p === 'decision2') { head = handTag + (multi ? '' : 'FIRST COMMUNITY CARD: ') + 'PULL BET 2 OR HOLD BET'; detail = 'on table ' + money(game.activeStake) + '  ·  bankroll ' + money(game.bankroll); }
   if (show && !busy && game.spots.length) {
     if (!multi && game.spots[0].result) {
@@ -1137,6 +1270,79 @@ function refresh() {
     banner.classList.toggle('lose', game.result.hand.odds === 0);
   } else banner.hidden = true;
   updateTray();
+}
+
+// ---------- side bets: betting pills, Settings toggles, paytable section ----------
+let sidePillSig = '';
+function updateSideBetPills(showBetting: boolean) {
+  const box = $('sidebets');
+  const live = game.liveSideBets;
+  const show = showBetting && live.length > 0;
+  box.hidden = !show;
+  if (!show) { sidePillSig = ''; box.innerHTML = ''; return; }
+  const sig = live.map((id) => id + ':' + game.sideWager[id] + ':' + game.handCount + ':' + (busy ? 1 : 0)).join('|');
+  if (sig === sidePillSig) return;
+  sidePillSig = sig;
+  box.innerHTML = '';
+  for (const id of live) {
+    const info = sideBetInfo(id);
+    const w = game.sideWager[id];
+    const b = document.createElement('button');
+    b.className = 'sbpill' + (w > 0 ? ' on' : '');
+    b.dataset.side = id;
+    b.disabled = busy;
+    b.setAttribute('aria-label', info.name + ' side bet ' + (w > 0 ? money(w) : 'off'));
+    const mult = info.perHand && game.handCount > 1 ? ' ×' + game.handCount : '';
+    b.innerHTML = '<span class="sn"></span><span class="sv"></span>';
+    b.querySelector('.sn')!.textContent = info.name;
+    b.querySelector('.sv')!.textContent = w > 0 ? money(w) + mult : 'off';
+    b.title = info.perHand && game.handCount > 1 && w > 0 ? info.name + ' ' + money(w) + ' per hand = ' + money(w * game.handCount) : info.desc;
+    b.addEventListener('click', () => { sfx.unlock(); if (!busy && game.cycleSideBet(id)) { sfx.chip(); refresh(); } });
+    box.appendChild(b);
+  }
+}
+function renderSideBetToggles() {
+  const box = $('sidebet-toggles');
+  box.innerHTML = '';
+  for (const info of SIDE_BETS) {
+    const on = game.sideActive[info.id];
+    const row = document.createElement('div');
+    row.className = 'sbrow';
+    row.dataset.side = info.id;
+    row.innerHTML = '<div class="sbtxt"><b></b><small></small></div><button class="sbtoggle"></button>';
+    row.querySelector('b')!.textContent = info.name;
+    row.querySelector('small')!.textContent = info.desc + (info.id === 'tripleMesa' ? ' · 3-hand mode only' : info.perHand ? ' · per hand' : ' · once per deal');
+    const t = row.querySelector('button')!;
+    t.dataset.side = info.id;
+    t.textContent = on ? 'on' : 'off';
+    t.setAttribute('aria-pressed', String(on));
+    t.setAttribute('aria-label', info.name + ' side bet ' + (on ? 'on' : 'off'));
+    t.addEventListener('click', () => {
+      sfx.unlock();
+      game.setSideActive(info.id, !game.sideActive[info.id]);
+      saveSideActive();
+      sfx.click();
+      renderSideBetToggles();
+      renderSideBetPaytable();
+      refresh();
+    });
+    box.appendChild(row);
+  }
+}
+function renderSideBetPaytable() {
+  const box = $('paytable-sidebets');
+  box.innerHTML = '';
+  for (const info of SIDE_BETS) {
+    const on = game.sideActive[info.id];
+    const d = document.createElement('div');
+    d.className = 'sbpay';
+    d.dataset.side = info.id;
+    const scope = info.id === 'tripleMesa' ? '3-hand mode only' : info.perHand ? 'per hand' : 'once per deal';
+    d.innerHTML = '<div class="sbpn"><span></span><span class="' + (on ? 'on' : 'off') + '">' + (on ? '● active' : '○ off') + '</span></div><table></table>';
+    d.querySelector('.sbpn span')!.textContent = info.name + ' (' + scope + ')';
+    d.querySelector('table')!.innerHTML = info.pays.map(([n, o]) => '<tr><td>' + n + '</td><td>' + o + ' : 1</td></tr>').join('');
+    box.appendChild(d);
+  }
 }
 
 // ---------- pointer input (mouse / touch), phone + desktop ----------
@@ -1303,19 +1509,20 @@ $('ride').addEventListener('click', () => act('ride'));
 $('next').addEventListener('click', () => act('next'));
 $('rebuy').addEventListener('click', () => act('rebuy'));
 $('reset').addEventListener('click', () => { sfx.unlock(); resetBankroll(); });
+$('reset-settings').addEventListener('click', () => { sfx.unlock(); resetBankroll(); refresh(); });
 $('mute').addEventListener('click', () => act('mute'));
 $('music').addEventListener('click', () => act('music'));
 $('music-next').addEventListener('click', () => act('musicNext'));
 for (const b of document.querySelectorAll<HTMLButtonElement>('#chips .chip')) b.addEventListener('click', () => setUnit(Number(b.dataset.unit)));
 for (const b of document.querySelectorAll<HTMLButtonElement>('#hands button')) b.addEventListener('click', () => { sfx.unlock(); setHands(Number(b.dataset.hands)); });
-$('paytable-btn').addEventListener('click', () => { $('paytable').hidden = false; });
+$('paytable-btn').addEventListener('click', () => { renderSideBetPaytable(); $('paytable').hidden = false; });
 $('paytable-close').addEventListener('click', () => { $('paytable').hidden = true; });
 $('paytable').addEventListener('click', (e) => { if (e.target === $('paytable')) $('paytable').hidden = true; });
 
 // ---------- Settings + Mesa Nights Music Player sheets ----------
 let playerGenre = 'All';
 let playerQuery = '';
-function openSettings() { $('player').hidden = true; $('settings').hidden = false; updateMusicHud(); }
+function openSettings() { $('player').hidden = true; $('settings').hidden = false; renderSideBetToggles(); updateMusicHud(); }
 function openPlayer() { $('settings').hidden = true; $('player').hidden = false; renderTrackList(); updateMusicHud(); }
 function closeSheets() { $('settings').hidden = true; $('player').hidden = true; }
 function matchesTrack(i: number) {
@@ -1390,6 +1597,8 @@ $('search').addEventListener('input', (e) => { playerQuery = (e.target as HTMLIn
 addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
 renderGenres();
 renderTrackList();
+renderSideBetToggles();
+renderSideBetPaytable();
 
 
 // ---------- WebXR ----------
@@ -1485,7 +1694,7 @@ renderer.xr.addEventListener('sessionstart', () => {
   document.body.classList.add('xr');
   camTween = null; keys.clear(); releaseStick();
   $('stick').hidden = true;
-  rig.position.set(0, 0, 0.62); // seated player just behind the straight edge
+  rig.position.set(0, 0, VR_SEAT_Z); // seated player set back from the front rail so the near cards stay inside the vertical FOV
   rig.rotation.set(0, 0, 0);
   camera.rotation.set(0, 0, 0);
 });
@@ -1536,7 +1745,7 @@ loadModels().then(() => {
   refresh();
   $('loading').hidden = true;
   const api = {
-    state: () => ({ ...game.snapshot(), busy, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, models: { ...modelsLoaded }, muted: sfx.muted, music: music.state(), chipsVisible: chipMesh.count }),
+    state: () => ({ ...game.snapshot(), busy, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, models: { ...modelsLoaded }, muted: sfx.muted, music: music.state(), sideDefaults: { ...DEFAULT_SIDE_ACTIVE }, chipsVisible: chipMesh.count }),
     rig: (cardsN: string[]) => { game.rigged = cardsN.map(parseCard); },
     act,
     reset: resetBankroll,
@@ -1546,6 +1755,27 @@ loadModels().then(() => {
       return { action: b.action, enabled: b.enabled, x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight };
     }),
     xrPresenting: () => renderer.xr.isPresenting,
+    // ergonomics debug: felt height, table bounds, and where every visible dealt card projects on screen
+    ergo: () => {
+      scene.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true);
+      const table = scene.getObjectByName('felt')?.parent ?? null;
+      const bounds = (name: string) => { const o = scene.getObjectByName(name); if (!o) return null; const b = new THREE.Box3().setFromObject(o); return { min: +b.min.y.toFixed(4), max: +b.max.y.toFixed(4) }; };
+      const cards: any[] = [];
+      const proj = (v: THREE.Vector3) => { const q = v.clone().project(camera); return { x: (q.x + 1) / 2 * innerWidth, y: (1 - q.y) / 2 * innerHeight, z: q.z }; };
+      const add = (c: CardView, label: string) => {
+        if (!c.root.visible) return;
+        c.root.updateMatrixWorld(true);
+        const corners: { x: number; y: number; z: number }[] = [];
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) corners.push(proj(c.front.localToWorld(new THREE.Vector3(sx * CARD_W / 2, sy * CARD_H / 2, 0))));
+        const ys = corners.map((k) => k.y), xs = corners.map((k) => k.x);
+        cards.push({ label, faceUp: c.faceUp, top: Math.min(...ys), bottom: Math.max(...ys), left: Math.min(...xs), right: Math.max(...xs), behind: corners.some((k) => k.z > 1) });
+      };
+      for (const spot of SPOTS) hole[spot].forEach((c, i) => add(c, spot + i));
+      communityViews.forEach((c, i) => add(c, 'comm' + i));
+      void table;
+      return { feltY: FELT_Y, tableLevel, tableLevelName: TABLE_LEVEL_NAMES[tableLevel], rigZ: rig.position.z, cardPitchDeg: THREE.MathUtils.radToDeg(CARD_PITCH), felt: bounds('felt'), rail: bounds('rail'), column: bounds('column'), foot: bounds('foot'), base: bounds('base'), cards, vw: innerWidth, vh: innerHeight };
+    },
     view: () => ({ mode: viewMode, seat, moving: Boolean(camTween), x: curPos.x, y: curPos.y, z: curPos.z, yaw, pitch, zoom, fov,
       stickVisible: !($('stick') as HTMLElement).hidden, viewbarVisible: getComputedStyle($('viewbar')).display !== 'none' }),
   };
