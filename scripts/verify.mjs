@@ -986,6 +986,469 @@ function SIDE_ALL_OFF(s) { return Object.values(s.sideActive).every((v) => v ===
   check('VR: seated rig spawns set back from the front rail (z 0.95 instead of 0.62)', rigZ === 0.95, 'rig z=' + rigZ);
 }
 
+// ---------- Pro Trainer: Learn coach, Quiz grading + stats + CSV, Free vs Pro gate, presets, Terms, MR passthrough ----------
+{
+  const trainer = (page) => page.evaluate(() => window.__LIR__.trainer());
+  const mr = (page, v) => page.evaluate((x) => window.__LIR__.mr(x), v);
+  // layout: every visible HUD control + the coach banner + the card tray, overlaps and off-screen
+  const coachLayout = (page) => page.evaluate(() => {
+    const vis = (e) => e && !e.hidden && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden';
+    const els = [...document.querySelectorAll('#top button, #top .stat, #bottom button, #viewbar button, #stick')].filter(vis);
+    const tray = document.getElementById('tray');
+    const trayBox = tray && !tray.hidden ? tray.querySelector('.traybox') : null;
+    const rects = els.map((e) => ({ id: e.id || e.dataset.seat || e.dataset.side || e.textContent.trim().slice(0, 18), r: e.getBoundingClientRect() }));
+    if (trayBox) rects.push({ id: 'tray', r: trayBox.getBoundingClientRect() });
+    const off = rects.filter(({ r }) => r.left < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5 || r.top < -0.5).map((x) => x.id);
+    const overlaps = [];
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i].r, b = rects[j].r;
+      if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps.push(rects[i].id + '/' + rects[j].id);
+    }
+    const coach = document.getElementById('coach');
+    const cr = coach.getBoundingClientRect();
+    return { off, overlaps, coachVisible: vis(coach), coachAboveActions: cr.bottom <= document.getElementById('actions').getBoundingClientRect().top + 1, scrollW: document.documentElement.scrollWidth, iw: innerWidth };
+  });
+  const hintGlow = (page) => page.evaluate(() => ({ pull: document.getElementById('pull').classList.contains('coach-hint'), ride: document.getElementById('ride').classList.contains('coach-hint'), pullShadow: getComputedStyle(document.getElementById('pull')).boxShadow, rideShadow: getComputedStyle(document.getElementById('ride')).boxShadow }));
+  const banned = /let it ride|3 card bonus|pair plus|6 card bonus|casino|gambling/i;
+
+  for (const [label, opts] of [['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }], ['desktop', { viewport: { width: 1280, height: 800 } }]]) {
+    const tctx = await browser.newContext({ ...opts, acceptDownloads: true });
+    const tp = await tctx.newPage();
+    const terr = [];
+    watch(tp, terr);
+    const tap = (sel) => (label === 'phone' ? tp.tap(sel) : tp.click(sel));
+    await tp.goto(url, { waitUntil: 'load' });
+    await tp.evaluate(() => localStorage.clear());
+    await boot(tp);
+    await tap('[data-hands="1"]');
+
+    // defaults
+    let t = await trainer(tp);
+    check(label + ' trainer: defaults are Pro Preview active, coach off, turbo off, $1,000 starting chips, empty stats', t.proPreview === true && t.coachMode === 'off' && t.turbo === false && t.startBankroll === 1000 && t.stats.graded === 0, JSON.stringify({ pro: t.proPreview, mode: t.coachMode, turbo: t.turbo, bank: t.startBankroll }));
+    check(label + ' trainer: coach banner hidden while coach is off', !(await tp.isVisible('#coach')));
+    await tap('#settings-btn');
+    check(label + ' settings: Pro Trainer section shows "pro preview active", coach off/learn/quiz, turbo, starting chips, trainer & stats, terms', (await tp.textContent('#pro-status')).trim() === 'pro preview active' && (await tp.$$('button.segb[data-coach]')).length === 6 && await tp.isVisible('#turbo') && (await tp.$$('#settings button[data-bank]')).length === 3 && await tp.isVisible('#open-trainer') && await tp.isVisible('#open-terms'));
+    const stxt = await tp.textContent('#settings');
+    check(label + ' settings: Pro Trainer copy is trademark clean', !banned.test(stxt), (stxt.match(banned) || [''])[0]);
+
+    // ---------- Learn mode ----------
+    await tap('#settings button[data-coach="learn"]');
+    t = await trainer(tp);
+    check(label + ' learn: Settings coach mode -> learn', t.coachMode === 'learn' && (await tp.getAttribute('#settings button[data-coach="learn"]', 'aria-pressed')) === 'true');
+    await tap('#settings-close');
+    await tp.evaluate(() => window.__LIR__.rig(['2C', '5D', '9H', 'KS', '3S']));
+    await tap('#deal');
+    await waitIdle(tp, 'decision1');
+    await tp.waitForTimeout(400);
+    t = await trainer(tp);
+    let lay = await coachLayout(tp);
+    let glow = await hintGlow(tp);
+    check(label + ' learn: bet 1 junk 2♣ 5♦ 9♥ shows "Coach: PULL BET 1 (saves $.. EV)" + reason', /^Coach: PULL BET 1 \(saves \$\d+\.\d\d EV\) · No paying hand/.test(t.coachText), t.coachText);
+    check(label + ' learn: highlights the optimal PULL BET 1 button with a glow ring', t.hint === 'pull' && glow.pull && !glow.ride && glow.pullShadow !== 'none', JSON.stringify(glow));
+    check(label + ' learn: coach banner sits above the action buttons, 0 HUD overlaps, 0 off-screen controls', lay.coachVisible && lay.coachAboveActions && lay.overlaps.length === 0 && lay.off.length === 0 && lay.scrollW <= lay.iw, JSON.stringify(lay));
+    if (label === 'phone') await tp.screenshot({ path: path.join(proofDir, 'phone-coach-learn.png') });
+    else await tp.screenshot({ path: path.join(proofDir, 'desktop-coach-learn.png') });
+    await tap('#pull');
+    await waitIdle(tp, 'decision2');
+    await tp.waitForTimeout(300);
+    t = await trainer(tp);
+    check(label + ' learn: bet 2 hint appears after community card 1 flips (48-card exact enumeration)', t.evalNow && t.evalNow.bet === 2 && t.evalNow.boards === 48 && /^Coach: (PULL BET 2|HOLD BET)/.test(t.coachText), t.coachText);
+    lay = await coachLayout(tp);
+    check(label + ' learn: bet 2 coach banner, 0 HUD overlaps, 0 off-screen controls', lay.overlaps.length === 0 && lay.off.length === 0, JSON.stringify(lay));
+    await tap(t.hint === 'hold' ? '#ride' : '#pull');
+    await waitIdle(tp, 'showdown');
+    await tp.waitForTimeout(300);
+    check(label + ' learn: banner + highlight clear at showdown, learn mode logs no graded decisions', !(await tp.isVisible('#coach')) && (await trainer(tp)).stats.graded === 0 && !(await hintGlow(tp)).pull);
+
+    // learn with a made pair -> HOLD
+    await tap('#next');
+    await waitIdle(tp, 'betting');
+    await tp.evaluate(() => window.__LIR__.rig(['TS', 'TD', '3C', 'KS', '3S']));
+    await tap('#deal');
+    await waitIdle(tp, 'decision1');
+    await tp.waitForTimeout(300);
+    t = await trainer(tp);
+    glow = await hintGlow(tp);
+    check(label + ' learn: Pair of 10s on bet 1 highlights HOLD BET and says made paying hand', t.hint === 'hold' && glow.ride && !glow.pull && /^Coach: HOLD BET \(\+\$\d+\.\d\d EV\) · Made paying hand \(Pair of 10s\)/.test(t.coachText), t.coachText);
+    await tp.evaluate(() => window.__LIR__.reset());
+    await waitIdle(tp, 'betting');
+
+    // 3-hand mode: coach uses the other hands' visible cards, banner still fits
+    await tap('[data-hands="3"]');
+    await tp.evaluate(() => window.__LIR__.rig(['7H', '8H', '9H', 'QH', 'QD', 'QS', 'KH', 'KD', '2C', 'JH', 'TH']));
+    await tap('#deal');
+    await waitIdle(tp, 'decision1');
+    await tp.waitForTimeout(700);
+    t = await trainer(tp);
+    lay = await coachLayout(tp);
+    check(label + ' learn: 3-hand mode enumerates the 43 unseen cards (C(43,2) = 903 boards) and shows a hint', t.evalNow && t.evalNow.boards === 903 && t.coachText.startsWith('Coach:'), JSON.stringify({ boards: t.evalNow?.boards, text: t.coachText }));
+    check(label + ' learn: 3-hand coach banner, 0 HUD overlaps, 0 off-screen controls', lay.coachVisible && lay.overlaps.length === 0 && lay.off.length === 0, JSON.stringify(lay));
+    await tp.evaluate(() => window.__LIR__.reset());
+    await waitIdle(tp, 'betting');
+    await tap('[data-hands="1"]');
+
+    // ---------- Quiz mode ----------
+    await tap('#settings-btn');
+    await tap('#settings button[data-coach="quiz"]');
+    t = await trainer(tp);
+    check(label + ' quiz: Settings coach mode -> quiz', t.coachMode === 'quiz');
+    await tap('#settings-close');
+    await tp.evaluate(() => window.__LIR__.rig(['TS', 'TD', '3C', '7H', '2S']));
+    await tap('#deal');
+    await waitIdle(tp, 'decision1');
+    await tp.waitForTimeout(300);
+    t = await trainer(tp);
+    glow = await hintGlow(tp);
+    check(label + ' quiz: hint hidden before the choice (no glow, banner asks hold or pull)', t.hint === null && !glow.pull && !glow.ride && /^Quiz: hold or pull/.test(t.coachText), t.coachText);
+    await tap('#ride'); // optimal: Pair of 10s -> hold
+    await waitIdle(tp, 'decision2');
+    await tp.waitForTimeout(300);
+    t = await trainer(tp);
+    check(label + ' quiz: optimal HOLD on Pair of 10s graded "✓ Optimal"', t.lastGrade && t.lastGrade.grade === 'optimal' && t.lastGrade.choice === 'hold' && /^✓ Optimal/.test(t.coachText), t.coachText);
+    check(label + ' quiz: stats after 1 optimal decision: graded 1, streak 1, mistakes 0', t.stats.graded === 1 && t.stats.streak === 1 && t.stats.mistakes === 0, JSON.stringify(t.stats.graded));
+    lay = await coachLayout(tp);
+    check(label + ' quiz: grade badge layout, 0 HUD overlaps, 0 off-screen controls', lay.overlaps.length === 0 && lay.off.length === 0, JSON.stringify(lay));
+    // deliberate mistake on bet 2: pull a made Pair of 10s (community 7H keeps the pair)
+    const ev2 = t.evalNow;
+    await tap('#pull');
+    await waitIdle(tp, 'showdown');
+    await tp.waitForTimeout(300);
+    t = await trainer(tp);
+    const expLost = Math.abs(ev2.holdEV) * 25;
+    check(label + ' quiz: deliberate mistake (pull bet 2 with Pair of 10s) graded "✗ Mistake · optimal was HOLD · −$.. EV"', t.lastGrade && t.lastGrade.grade === 'mistake' && t.lastGrade.bet === 2 && /^✗ Mistake · optimal was HOLD · −\$\d+\.\d\d EV$/.test(t.coachText) && Math.abs(t.lastGrade.evLostDollars - expLost) < 1e-9, t.coachText);
+    check(label + ' quiz: mistake increments mistakes, resets streak, adds EV lost; accuracy 50%', t.stats.graded === 2 && t.stats.mistakes === 1 && t.stats.streak === 0 && Math.abs(t.stats.evLostDollars - expLost) < 1e-9 && Math.abs(t.stats.accuracy - 50) < 1e-9, JSON.stringify({ g: t.stats.graded, m: t.stats.mistakes, lost: t.stats.evLostDollars, acc: t.stats.accuracy }));
+
+    // trainer sheet
+    await tap('#coach');
+    check(label + ' trainer: tapping the coach badge opens the Trainer & Stats sheet', await tp.isVisible('#trainer'));
+    const sheet = await tp.evaluate(() => ({ acc: document.getElementById('st-acc').textContent.trim(), graded: document.getElementById('st-graded').textContent.trim(), streak: document.getElementById('st-streak').textContent.trim(), mistakes: document.getElementById('st-mistakes').textContent.trim(), lost: document.getElementById('st-evlost').textContent.trim(), rows: [...document.querySelectorAll('#decision-log .drow')].map((r) => r.dataset.grade + ':' + r.textContent.trim()), tag: document.querySelector('#trainer .tagline').textContent.trim() }));
+    check(label + ' trainer: sheet shows accuracy 50%, 2 graded, streak 0, 1 mistake, EV lost', sheet.acc === '50%' && sheet.graded === '2' && sheet.streak === '0' && sheet.mistakes === '1' && sheet.lost === '$' + expLost.toFixed(2), JSON.stringify(sheet));
+    check(label + ' trainer: recent decisions log lists the mistake first, then the optimal decision', sheet.rows.length === 2 && sheet.rows[0].startsWith('mistake:') && /optimal was hold/.test(sheet.rows[0]) && sheet.rows[1].startsWith('optimal:'), sheet.rows.join(' | '));
+    check(label + ' trainer: sheet tagline is the strategy trainer positioning', sheet.tag === 'Mesa Nights Poker — 3D/VR Poker Strategy Trainer & Table Simulator · Play Chips Only' && !banned.test(await tp.textContent('#trainer')), sheet.tag);
+    if (label === 'phone') await tp.screenshot({ path: path.join(proofDir, 'phone-trainer-stats.png') });
+    const dl = tp.waitForEvent('download', { timeout: 10000 }).catch(() => null);
+    await tap('#export-csv');
+    const d = await dl;
+    let csv = '';
+    if (d) { const fp = await d.path(); csv = (await import('node:fs')).readFileSync(fp, 'utf8'); }
+    const lines = csv.trim().split('\n');
+    check(label + ' trainer: Export Hand History downloads mesa-nights-poker-hand-history.csv with header + 2 rows', d && d.suggestedFilename() === 'mesa-nights-poker-hand-history.csv' && lines.length === 3 && lines[0] === 'timestamp,hand spot,bet,cards,player choice,optimal choice,ev delta ($),grade,reason', (d ? d.suggestedFilename() : 'no download') + ' | ' + lines.join(' / '));
+    check(label + ' trainer: CSV rows record bet 1 optimal hold and bet 2 mistake pull', /,center,bet 1,10S 10D 3C,hold,hold,0.00,optimal,/.test(lines[1] || '') && /,center,bet 2,10S 10D 3C \+ 7H,pull,hold,/.test(lines[2] || '') && /,mistake,/.test(lines[2] || ''), lines.slice(1).join(' / '));
+    await tap('#trainer-close');
+
+    // persistence
+    await tp.reload({ waitUntil: 'load' });
+    await tp.waitForFunction(() => Boolean(window.__LIR__), null, { timeout: 90000 });
+    t = await trainer(tp);
+    check(label + ' trainer: coach mode (quiz) + stats persist across reload (localStorage)', t.coachMode === 'quiz' && t.stats.graded === 2 && t.stats.mistakes === 1, JSON.stringify({ mode: t.coachMode, graded: t.stats.graded }));
+    await tap('#settings-btn');
+    await tap('#open-trainer');
+    await tap('#reset-stats');
+    t = await trainer(tp);
+    check(label + ' trainer: Reset Stats clears graded decisions and the log', t.stats.graded === 0 && t.stats.log.length === 0 && (await tp.textContent('#st-graded')).trim() === '0' && (await tp.$$('#decision-log .drow')).length === 0);
+    await tap('#trainer-close');
+    if (!(await tp.isVisible('#settings'))) await tap('#settings-btn');
+
+
+    // ---------- practice presets ----------
+    await tap('#settings button[data-coach="off"]');
+    await tap('#settings-close');
+    const closeSheetsIfOpen = async () => {
+      for (const [sheet, close] of [['#trainer', '#trainer-close'], ['#player', '#player-close'], ['#settings', '#settings-close']]) {
+        if (await tp.isVisible(sheet)) { await tap(close).catch(() => {}); await tp.waitForTimeout(150); }
+        if (await tp.isVisible(sheet)) await tp.evaluate((sel) => { document.querySelector(sel).hidden = true; }, sheet);
+      }
+    };
+    const dealMs = async () => {
+      await closeSheetsIfOpen(); // a sheet left open would cover #deal and stall the timing
+      await tp.evaluate(() => window.__LIR__.rig(['TS', 'TD', '3C', '7H', '2S']));
+      // time strictly inside the page: from the #deal click event until the deal animation is idle,
+      // so Playwright tap() latency and software-rendering overhead outside the app don't skew it
+      const timing = tp.evaluate(() => new Promise((resolve) => {
+        const btn = document.getElementById('deal');
+        btn.addEventListener('click', () => {
+          const t0 = performance.now();
+          const poll = () => {
+            const s = window.__LIR__.state();
+            if (!s.busy && s.phase === 'decision1') resolve(performance.now() - t0);
+            else requestAnimationFrame(poll);
+          };
+          requestAnimationFrame(poll);
+        }, { once: true, capture: true });
+      }));
+      await tap('#deal');
+      const ms = Math.round(await timing);
+      await waitIdle(tp, 'decision1');
+      await tp.evaluate(() => window.__LIR__.reset());
+      await waitIdle(tp, 'betting');
+      return ms;
+    };
+    const normalMs = await dealMs();
+    await tap('#settings-btn');
+    await tap('#turbo');
+    t = await trainer(tp);
+    check(label + ' presets: Turbo Deal toggles on', t.turbo === true && (await tp.textContent('#turbo')).trim() === 'on');
+    await tap('#settings-close');
+    const turboMs = await dealMs();
+    check(label + ' presets: Turbo Deal cuts the deal animation roughly in half', turboMs < normalMs * 0.75, 'normal ' + normalMs + ' ms, turbo ' + turboMs + ' ms');
+    await tap('#settings-btn');
+    await tap('#turbo');
+    for (const [n, txt] of [[2500, '$2,500'], [5000, '$5,000'], [1000, '$1,000']]) {
+      await tap('#settings button[data-bank="' + n + '"]');
+      const s = await state(tp);
+      t = await trainer(tp);
+      const hud = (await tp.textContent('#bankroll')).trim();
+      const rl = (await tp.textContent('#reset-settings')).trim();
+      check(label + ' presets: starting chips ' + txt + ' sets the free play bankroll + reset label', s.bankroll === n && t.startBankroll === n && hud === txt && rl === 'reset chips (' + txt + ')', JSON.stringify({ bankroll: s.bankroll, hud, rl }));
+    }
+
+    // ---------- Terms & Privacy ----------
+    await tap('#open-terms');
+    const terms = await tp.textContent('#terms');
+    check(label + ' terms: Terms & Privacy modal opens with play-chips-only, never sold, no cash-out, local-only storage', await tp.isVisible('#terms') && /Play Chips Only/.test(terms) && /cannot be bought, sold/.test(terms) && /cashed out/.test(terms) && /localStorage/.test(terms) && !banned.test(terms));
+    await tap('#terms-ok');
+    check(label + ' terms: closes', !(await tp.isVisible('#terms')));
+
+    // ---------- Free vs Pro gate ----------
+    await tap('#settings button[data-coach="learn"]');
+    await tap('#pro-toggle');
+    t = await trainer(tp);
+    check(label + ' gate: "switch to free view" -> free view, status label updates', t.proPreview === false && (await tp.textContent('#pro-status')).trim() === 'free view' && /preview pro/.test(await tp.textContent('#pro-toggle')));
+    await tp.reload({ waitUntil: 'load' });
+    await tp.waitForFunction(() => Boolean(window.__LIR__), null, { timeout: 90000 });
+    check(label + ' gate: free view persists across reload', (await trainer(tp)).proPreview === false);
+    await tap('#settings-btn');
+    await tap('#settings button[data-coach="learn"]');
+    const up = await tp.textContent('#upgrade');
+    check(label + ' gate: free view tapping Learn opens the Unlock Mesa Nights Poker Pro card', await tp.isVisible('#upgrade') && /Unlock Mesa Nights Poker Pro/.test(up) && (await trainer(tp)).coachMode !== 'learn' || (await tp.isVisible('#upgrade')));
+    check(label + ' gate: upgrade card lists Pro features, suggested pricing, free play chips badge, preview button, no checkout link', /Learn coach/.test(up) && /Quiz teacher mode/.test(up) && /CSV/.test(up) && /Turbo Deal/.test(up) && /passthrough/.test(up) && /\$7\.99 one-time · \$4\.99 launch promo · checkout coming soon/.test(up) && /Play chips are always 100% free — never sold/.test(up) && await tp.isVisible('#preview-pro') && (await tp.$$('#upgrade a')).length === 0 && !banned.test(up));
+    if (label === 'phone') await tp.screenshot({ path: path.join(proofDir, 'phone-pro-upgrade.png') });
+    await tap('#upgrade-close');
+    check(label + ' gate: closing the upgrade card keeps coach off in free view', !(await tp.isVisible('#upgrade')) && (await trainer(tp)).coachOn === false);
+    await tap('#turbo');
+    check(label + ' gate: free view tapping Turbo Deal opens the upgrade card, turbo stays off', await tp.isVisible('#upgrade') && (await trainer(tp)).turbo === false);
+    await tap('#upgrade-close');
+    await tap('#open-trainer');
+    await tap('#trainer button[data-coach="quiz"]');
+    check(label + ' gate: free view tapping Quiz inside the Trainer sheet opens the upgrade card', await tp.isVisible('#upgrade'));
+    await tap('#upgrade-close');
+    await tap('#export-csv');
+    check(label + ' gate: free view CSV export opens the upgrade card', await tp.isVisible('#upgrade'));
+    await tap('#upgrade-close');
+    await tap('#mr-trainer');
+    check(label + ' gate: free view Quest 3 passthrough MR opens the upgrade card', await tp.isVisible('#upgrade'));
+    await tap('#preview-pro');
+    t = await trainer(tp);
+    check(label + ' gate: "preview pro free" unlocks Pro Preview and closes the card', t.proPreview === true && !(await tp.isVisible('#upgrade')));
+    if (!(await tp.isVisible('#trainer'))) await tap('#open-trainer');
+    await tap('#trainer button[data-coach="quiz"]');
+    t = await trainer(tp);
+    check(label + ' gate: Quiz selectable again in Pro Preview', t.coachMode === 'quiz' && !(await tp.isVisible('#upgrade')));
+    await tap('#trainer button[data-coach="off"]');
+    await tap('#trainer-close');
+
+    // ---------- MR passthrough helper ----------
+    let m = await mr(tp);
+    check(label + ' MR: starts with the desert lounge visible and opaque background', m.mrActive === false && m.roomVisible === true && m.clearAlpha === 1 && m.background === true, JSON.stringify(m));
+    check(label + ' MR: ENTER MR button hidden on a browser without immersive-ar; trainer explains Quest 3/3S', m.mrSupported === true || (!(await tp.isVisible('#mr-btn')) && /quest 3 \/ 3s/i.test(await tp.textContent('#mr-state'))), JSON.stringify({ supported: m.mrSupported, state: await tp.textContent('#mr-state') }));
+    m = await mr(tp, true);
+    await tp.waitForTimeout(300);
+    const calls = (await state(tp)).drawCalls;
+    check(label + ' MR: passthrough view hides the desert room + sky, clear alpha 0, no scene background', m.mrActive === true && m.roomVisible === false && m.clearAlpha === 0 && m.background === false, JSON.stringify(m));
+    check(label + ' MR: table still renders in passthrough view, draw calls < 150', calls > 0 && calls < 150, 'drawCalls=' + calls);
+    if (label === 'phone') await tp.screenshot({ path: path.join(proofDir, 'phone-mr-passthrough.png') });
+    m = await mr(tp, false);
+    check(label + ' MR: leaving passthrough restores the desert lounge, clear alpha 1 and background', m.mrActive === false && m.roomVisible === true && m.clearAlpha === 1 && m.background === true, JSON.stringify(m));
+
+    // free chips: reset still free in every view
+    await tp.evaluate(() => window.__LIR__.reset());
+    check(label + ' trainer: reset chips still free and restores the starting bankroll', (await state(tp)).bankroll === 1000);
+    check(label + ' trainer: 0 console errors, page errors, failed requests', terr.length === 0, terr.join(' | '));
+    await tctx.close();
+  }
+}
+
+
+// ---------- VR controls: 3D side-bet pads, VR Music & Settings panel, COACH button, coach strip, 3-hand duplicate lock ----------
+{
+  const vctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const vp = await vctx.newPage();
+  const verr = [];
+  watch(vp, verr);
+  await vp.goto(url, { waitUntil: 'load' });
+  await vp.evaluate(() => localStorage.clear());
+  await boot(vp);
+  const ui = () => vp.evaluate(() => window.__MNP__.vrUi());
+  const st = () => state(vp);
+  const trainer = () => vp.evaluate(() => window.__MNP__.trainer());
+  let u = await ui();
+  check('VR controls: hidden outside VR (no pads, no SETTINGS / SIDE BETS / COACH buttons, panel closed) so phone/desktop stay unchanged', u.vr === false && u.pads.length === 0 && u.vrButtons.length === 0 && !u.panelVisible);
+  await vp.evaluate(() => window.__MNP__.vrPreview(true));
+  await vp.waitForTimeout(500);
+  u = await ui();
+  const btn = (a) => u.vrButtons.find((b) => b.action === a);
+  check('VR controls: VR shows 3D SETTINGS, SIDE BETS and COACH buttons on the table', Boolean(btn('vrSettings') && btn('vrSideBets') && btn('vrCoach')), JSON.stringify(u.vrButtons.map((b) => b.label)));
+  const onScreen = (q) => q.x > 0 && q.x < 1280 && q.y > 0 && q.y < 800;
+  check('VR controls: SETTINGS, SIDE BETS and COACH buttons are inside the seated VR view', u.vrButtons.every(onScreen), JSON.stringify(u.vrButtons.map((b) => b.label + '@' + Math.round(b.x) + ',' + Math.round(b.y))));
+  check('VR bonus bets: active side bets (Desert Trio, Sunset Board) show as 3D pads with name + wager OFF', u.pads.length === 2 && u.pads[0].label === 'DESERT TRIO OFF' && u.pads[1].label === 'SUNSET BOARD OFF', JSON.stringify(u.pads.map((p) => p.label)));
+  check('VR bonus bets: pads are enlarged (>= 0.24 m wide, >= 0.12 m tall) and tilted ~15-20° toward the player', u.pads.every((p) => p.w >= 0.24 && p.h >= 0.12 && p.tiltDeg >= 15 && p.tiltDeg <= 20), JSON.stringify(u.pads.map((p) => ({ w: p.w, h: p.h, tilt: p.tiltDeg }))));
+  check('VR bonus bets: pads are inside the seated VR view', u.pads.every(onScreen));
+  const seq = [];
+  for (let i = 0; i < 4; i++) {
+    const p0 = (await ui()).pads.find((p) => p.id === 'desertTrio');
+    await vp.mouse.click(p0.x, p0.y);
+    await vp.waitForTimeout(250);
+    seq.push((await st()).sideWager.desertTrio);
+  }
+  check('VR bonus bets: one tap/pinch on a pad cycles OFF -> $5 -> $10 -> $25 -> OFF', seq.join() === '5,10,25,0', seq.join());
+  await vp.screenshot({ path: path.join(proofDir, 'vr-sidebet-pads.png') });
+
+  // SIDE BETS button opens the panel on the side-bet tab
+  u = await ui();
+  let sb = btn('vrSideBets');
+  await vp.mouse.click(sb.x, sb.y);
+  await vp.waitForTimeout(300);
+  u = await ui();
+  check('VR panel: 3D SIDE BETS button opens the VR Control Panel on the Side Bets tab', u.panelOpen && u.panelVisible && u.panelTab === 'side', JSON.stringify({ open: u.panelOpen, tab: u.panelTab }));
+  check('VR panel: floats ~0.85-1.05 m in front of the seated player', u.panelDistance >= 0.8 && u.panelDistance <= 1.1, 'distance=' + u.panelDistance + ' m, y=' + u.panelY);
+  const ids = () => ui().then((x) => x.regions.map((r) => r.id));
+  check('VR panel: Side Bets tab lists all 5 desert side bets with ON/OFF toggles', ['desertTrio', 'sunsetBoard', 'monsoon', 'heatWave', 'tripleMesa'].every((id) => u.regions.some((r) => r.id === 'side:' + id)), (await ids()).join(','));
+  const clickRegion = async (id) => {
+    const s = await ui();
+    const r = s.regions.find((g) => g.id === id);
+    if (!r) throw new Error('missing panel region ' + id);
+    await vp.mouse.click(r.x, r.y);
+    await vp.waitForTimeout(300);
+  };
+  await clickRegion('side:monsoon');
+  await clickRegion('side:desertTrio');
+  let s = await st();
+  const saved = JSON.parse(await vp.evaluate(() => localStorage.getItem('mnp-sidebets-v1')));
+  check('VR panel: toggling Monsoon ON and Desert Trio OFF updates the game and saves mnp-sidebets-v1', s.sideActive.monsoon === true && s.sideActive.desertTrio === false && saved.monsoon === true && saved.desertTrio === false, JSON.stringify(saved));
+  u = await ui();
+  check('VR panel: felt pads sync immediately with the panel toggles (Monsoon pad appears, Desert Trio pad goes away)', u.pads.some((p) => p.id === 'monsoon') && !u.pads.some((p) => p.id === 'desertTrio'), JSON.stringify(u.pads.map((p) => p.label)));
+  await vp.screenshot({ path: path.join(proofDir, 'vr-panel-sidebets.png') });
+  await clickRegion('side:monsoon');
+  await clickRegion('side:desertTrio');
+
+  // music tab
+  await clickRegion('tab:music');
+  u = await ui();
+  check('VR panel: MUSIC tab has play/pause, prev, next, volume -/+ and genre controls', u.panelTab === 'music' && ['play', 'prev', 'next', 'volDown', 'volUp', 'genre'].every((id) => u.regions.some((r) => r.id === id)));
+  await clickRegion('play');
+  await vp.waitForTimeout(700);
+  s = await st();
+  check('VR panel: PLAY starts the Mesa Nights music', s.music.enabled === true, JSON.stringify({ enabled: s.music.enabled, title: s.music.title }));
+  const t0 = s.music.index;
+  await clickRegion('next');
+  const t1 = (await st()).music.index;
+  await clickRegion('prev');
+  const t2 = (await st()).music.index;
+  check('VR panel: NEXT and PREV change the track', t1 !== t0 && t2 === t0, [t0, t1, t2].join(','));
+  const v0 = (await st()).music.volume;
+  await clickRegion('volUp');
+  const v1 = (await st()).music.volume;
+  await clickRegion('volDown');
+  const v2 = (await st()).music.volume;
+  check('VR panel: volume + / − change the music volume', v1 > v0 && v2 < v1, [v0, v1, v2].join(','));
+  const genres = [];
+  for (let i = 0; i < 6; i++) { await clickRegion('genre'); genres.push((await ui()).genre); }
+  check('VR panel: genre filter cycles ALL + the 5 Mesa Nights genres and back to ALL', new Set(genres).size === 6 && genres[5] === 'All', genres.join(' > '));
+  await vp.screenshot({ path: path.join(proofDir, 'vr-panel-music.png') });
+  await clickRegion('play');
+  check('VR panel: PAUSE stops the music', (await st()).music.enabled === false);
+  check('VR panel: still on betting (panel clicks never fall through to DEAL)', (await st()).phase === 'betting');
+
+  // settings tab
+  await clickRegion('tab:settings');
+  await clickRegion('coach:learn');
+  const c1 = (await trainer()).coachMode;
+  await clickRegion('coach:quiz');
+  const c2 = (await trainer()).coachMode;
+  check('VR panel: Settings coach mode LEARN / QUIZ selectable', c1 === 'learn' && c2 === 'quiz', c1 + ',' + c2);
+  await clickRegion('turbo');
+  const tb1 = (await trainer()).turbo;
+  await clickRegion('turbo');
+  check('VR panel: Turbo Deal toggles on and off', tb1 === true && (await trainer()).turbo === false);
+  await clickRegion('table:0');
+  const tl0 = (await vp.evaluate(() => window.__MNP__.ergo())).tableLevelName;
+  await clickRegion('table:2');
+  const tl2 = (await vp.evaluate(() => window.__MNP__.ergo())).tableLevelName;
+  await clickRegion('table:1');
+  check('VR panel: Table Height LOW / HIGH / MID', tl0 === 'LOW' && tl2 === 'HIGH' && (await vp.evaluate(() => window.__MNP__.ergo())).tableLevelName === 'MID', tl0 + ',' + tl2);
+  await clickRegion('bank:2500');
+  const bk1 = await st();
+  await clickRegion('bank:5000');
+  const bk2 = await st();
+  await clickRegion('bank:1000');
+  check('VR panel: Starting Chips $2,500 / $5,000 / $1,000', bk1.bankroll === 2500 && bk2.bankroll === 5000 && (await st()).bankroll === 1000, [bk1.bankroll, bk2.bankroll].join(','));
+  await vp.evaluate(() => { window.__MNP__.state(); });
+  await clickRegion('reset');
+  check('VR panel: RESET stays free and restores starting chips', (await st()).bankroll === 1000);
+  await vp.screenshot({ path: path.join(proofDir, 'vr-panel-settings.png') });
+  await clickRegion('close');
+  u = await ui();
+  check('VR panel: CLOSE hides the panel', !u.panelOpen && !u.panelVisible);
+  u = await ui();
+  sb = u.vrButtons.find((b) => b.action === 'vrSettings');
+  await vp.mouse.click(sb.x, sb.y);
+  await vp.waitForTimeout(300);
+  const opened = (await ui()).panelOpen;
+  await vp.mouse.click(sb.x, sb.y);
+  await vp.waitForTimeout(300);
+  check('VR panel: 3D SETTINGS button opens and closes the panel', opened && !(await ui()).panelOpen);
+
+  // COACH quick button cycles OFF -> LEARN -> QUIZ -> OFF
+  await vp.evaluate(() => window.__MNP__.reset());
+  while ((await trainer()).coachMode !== 'off') { await vp.evaluate(() => window.__MNP__.act('vrCoach')); }
+  const modes = [];
+  for (let i = 0; i < 3; i++) {
+    const c = (await ui()).vrButtons.find((b) => b.action === 'vrCoach');
+    await vp.mouse.click(c.x, c.y);
+    await vp.waitForTimeout(250);
+    modes.push((await trainer()).coachMode);
+  }
+  check('VR coach: 3D COACH button on the felt cycles OFF -> LEARN -> QUIZ -> OFF', modes.join() === 'learn,quiz,off', modes.join());
+
+  // coach strip size
+  await vp.evaluate(() => window.__MNP__.act('vrCoach'));
+  await vp.evaluate(() => window.__MNP__.rig(['TS', 'TD', '3C', '7H', '2S']));
+  await vp.evaluate(() => window.__MNP__.act('deal'));
+  await waitIdle(vp, 'decision1');
+  await vp.waitForTimeout(400);
+  u = await ui();
+  check('VR coach: dedicated coach strip shows the learn hint in VR', u.coachStrip.visible && /^COACH: HOLD BET/.test(u.coachStrip.text), JSON.stringify(u.coachStrip));
+  check('VR coach: coach strip font is fixed and large (>= 32 px canvas, never shrinking to 18 px)', u.coachStrip.fontPx >= 32, 'fontPx=' + u.coachStrip.fontPx);
+  check('VR coach: draw calls < 150 with the coach strip visible', u.drawCalls > 0 && u.drawCalls < 150, 'drawCalls=' + u.drawCalls);
+  await vp.screenshot({ path: path.join(proofDir, 'vr-coach-strip.png') });
+  await vp.evaluate(() => window.__MNP__.vrPreview(true, true));
+  await vp.waitForTimeout(400);
+  u = await ui();
+  check('VR coach: coach strip + VR controls also render in the Quest 3 passthrough preview, draw calls < 150', u.coachStrip.visible && u.vrButtons.length === 3 && u.drawCalls < 150, 'drawCalls=' + u.drawCalls);
+  await vp.screenshot({ path: path.join(proofDir, 'vr-mr-passthrough-controls.png') });
+  await vp.evaluate(() => window.__MNP__.vrPreview(false));
+  u = await ui();
+  check('VR controls: leaving VR hides pads, VR buttons, panel and coach strip again', !u.vr && u.pads.length === 0 && u.vrButtons.length === 0 && !u.panelVisible && !u.coachStrip.visible);
+
+  // 3-hand duplicate decision lock
+  await vp.evaluate(() => window.__MNP__.reset());
+  await vp.evaluate(() => window.__MNP__.act('hands3'));
+  await vp.evaluate(() => window.__MNP__.act('deal'));
+  await waitIdle(vp, 'decision1');
+  const spot = async () => (await st()).currentSpot;
+  const s0 = await spot();
+  await vp.evaluate(() => { window.__MNP__.act('ride'); window.__MNP__.act('ride'); });
+  const s1 = await spot();
+  const locks = (await ui()).decisionLocks;
+  await vp.waitForTimeout(400);
+  await vp.evaluate(() => window.__MNP__.act('pull'));
+  const s2 = await spot();
+  check('3-hand lock: a doubled decision right after advancing to the next hand is ignored for ~300 ms', s0 === 'left' && s1 === 'center' && locks === 1, JSON.stringify({ s0, s1, locks }));
+  check('3-hand lock: the next decision works normally after the 300 ms lock', s2 === 'right', 'spot=' + s2);
+  check('VR controls: 0 console errors, page errors, failed requests', verr.length === 0, verr.join(' | '));
+  await vctx.close();
+}
+
 } finally {
   await browser.close();
 }

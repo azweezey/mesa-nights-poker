@@ -6,6 +6,7 @@ import { Game, parseCard, money, START_BANKROLL, rankShort, SIDE_BETS, SIDE_BET_
 import { cardAtlas, cardBackTexture, feltTexture, Board, buttonTexture, shadowTexture, desertSlateTexture, horizonTexture, loungeEnvironment, type ButtonStyle } from './textures';
 import { Music, TRACKS, GENRES } from './music';
 import { Sfx } from './audio';
+import { evaluateBet1, evaluateBet2, gradeDecision, emptyStats, recordDecision, accuracyPct, historyCsv, money2, cardText, type CoachEval, type CoachMode, type Choice, type DecisionRecord, type SessionStats } from './coach';
 
 const BASE = import.meta.env.BASE_URL;
 const $ = (id: string) => document.getElementById(id)!;
@@ -60,12 +61,13 @@ function layoutFor(spot: SpotId): SpotLayout {
 
 // ---------- renderer / scene ----------
 const canvas = $('scene') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.xr.enabled = true;
+renderer.setClearAlpha(1); // opaque normally; MR passthrough drops it to 0
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x2a1430);
@@ -229,7 +231,7 @@ function walkInput() {
 }
 
 function updateView(dt: number) {
-  if (renderer.xr.isPresenting) return;
+  if (renderer.xr.isPresenting || vrPreview) return;
   const now = performance.now();
   if (camTween) {
     const k = Math.min(1, (now - camTween.t0) / MOVE_MS);
@@ -297,6 +299,8 @@ scene.add(rim);
 
 // ---------- Arizona desert twilight lounge (open-air terrace) ----------
 const skyUniforms = { uTime: { value: 0 } };
+let skyMesh: THREE.Mesh | null = null;
+let desertRoom: THREE.Group | null = null;
 function buildSky() {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: skyUniforms,
@@ -334,6 +338,7 @@ function buildSky() {
       }`,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(36, 40, 24), mat);
+  skyMesh = sky;
   sky.renderOrder = -10;
   sky.frustumCulled = false;
   scene.add(sky);
@@ -342,6 +347,7 @@ function buildSky() {
 function buildRoom() {
   buildSky();
   const room = new THREE.Group();
+  desertRoom = room;
   const ground = new THREE.Mesh(new THREE.CircleGeometry(35, 48), new THREE.MeshStandardMaterial({ color: 0x3a221c, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.04;
   room.add(ground);
@@ -792,7 +798,7 @@ boardFrame.scale.setScalar(0.74);
 (boardFrame.material as THREE.MeshStandardMaterial).color.set('#6e3a22');
 scene.add(boardFrame);
 
-type Action = 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset';
+type Action = 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset' | 'vrSettings' | 'vrSideBets' | 'vrCoach' | `side:${string}`;
 interface Btn3D { action: Action; mesh: THREE.Mesh; label: string; style: ButtonStyle; active: boolean; enabled: boolean }
 const buttons: Btn3D[] = [];
 const buttonRoot = new THREE.Group();
@@ -875,7 +881,7 @@ let manualSeat = false; // user picked a seat during a decision: don't auto-foll
 interface Tween { start: number; t: number; dur: number; delay: number; update: (k: number) => void; done?: () => void }
 let tweens: Tween[] = [];
 let busy = false;
-function tween(dur: number, update: (k: number) => void, delay = 0, done?: () => void) { tweens.push({ start: performance.now() / 1000, t: 0, dur, delay, update, done }); }
+function tween(dur: number, update: (k: number) => void, delay = 0, done?: () => void) { const k = turbo ? 0.5 : 1; tweens.push({ start: performance.now() / 1000, t: 0, dur: dur * k, delay: delay * k, update, done }); }
 const ease = (k: number) => 1 - Math.pow(1 - k, 3);
 
 function save() { try { localStorage.setItem(SAVE_KEY, String(game.bankroll)); } catch { /* ignore */ } }
@@ -905,6 +911,7 @@ function dealHand() {
   if (!game.deal()) { refresh(); return; }
   sfx.chip();
   busy = true;
+  lastGrade = null;
   save();
   clearTable();
   drawFeltMarks(game.handCount);
@@ -954,12 +961,19 @@ function flipCommunity(idx: number, after: () => void) {
   }, 0, () => { c.faceUp = true; c.root.position.y = FELT_Y + 0.002 + CARD_LIFT; sfx.flip(); after(); });
 }
 
+// ~300 ms duplicate-input lock: after a decision advances to the next hand in multi-hand mode,
+// a doubled VR pinch / trigger (or double tap) can't accidentally decide the next hand.
+const DECISION_LOCK_MS = 300;
+let decisionLockUntil = 0;
+let decisionLocks = 0;
 function decide(pull: boolean) {
   if (busy || (game.phase !== 'decision1' && game.phase !== 'decision2')) return;
+  if (performance.now() < decisionLockUntil) { decisionLocks++; return; }
   const first = game.phase === 'decision1';
   const idx = first ? 0 : 1;
   const spot = game.current?.spot;
   if (!spot) return;
+  gradeCurrentDecision(pull);
   if (pull) game.pullBack(); else game.letItRide();
   const kind = game.decideKind;
   if (pull) { chipTarget[spot][idx] = 0; sfx.pull(); } else sfx.click();
@@ -971,6 +985,7 @@ function decide(pull: boolean) {
   } else if (kind === 'flip2') {
     flipCommunity(1, () => { busy = false; showResult(); });
   } else {
+    if (game.handCount > 1 && kind === 'next') decisionLockUntil = performance.now() + DECISION_LOCK_MS;
     followDecision();
   }
 }
@@ -1010,6 +1025,7 @@ function nextHand() {
 
 function rebuy() {
   game.rebuy();
+  game.bankroll = startBankroll;
   clearTable();
   save();
   sfx.chip();
@@ -1020,7 +1036,7 @@ function rebuy() {
 function canReset(): boolean { return !busy; }
 function resetBankroll() {
   if (!canReset()) return;
-  game.bankroll = START_BANKROLL;
+  game.bankroll = startBankroll;
   if (game.phase === 'showdown') game.nextHand();
   else if (game.phase === 'decision1' || game.phase === 'decision2') {
     game.phase = 'betting';
@@ -1055,11 +1071,12 @@ function setTableLevel(n: number) {
   buttonRoot.position.y = -TABLE_DROP;
   boardMesh.position.y = 0.95 - TABLE_DROP;
   boardFrame.position.y = 0.95 - TABLE_DROP;
+  coachStrip.position.y = 0.95 - 0.4 * 0.74 - 0.115 * 0.74 - 0.01 - TABLE_DROP;
   for (const spot of SPOTS) for (const c of hole[spot]) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
   for (const c of communityViews) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
   FOCUS.y = 0.8 - CAM_DROP;
   TABLE_LOOK.y = 0.85 - CAM_DROP;
-  if (!renderer.xr.isPresenting) placeCamera();
+  if (!renderer.xr.isPresenting && !vrPreview) placeCamera();
   sfx.click();
   refresh();
 }
@@ -1094,9 +1111,130 @@ function act(a: Action) {
     case 'tableDown': setTableLevel(tableLevel - 1); break;
     case 'tableUp': setTableLevel(tableLevel + 1); break;
     case 'reset': resetBankroll(); break;
+    case 'vrSettings': if (panelOpen && panelTab === 'settings') closePanel(); else openPanel('settings'); refresh(); break;
+    case 'vrSideBets': if (panelOpen && panelTab === 'side') closePanel(); else openPanel('side'); refresh(); break;
+    case 'vrCoach': cycleCoach(); break;
+    default:
+      if (a.startsWith('side:')) {
+        const id = a.slice(5) as SideBetId;
+        if (!busy && game.cycleSideBet(id)) { sfx.chip(); refresh(); }
+      }
   }
 }
 
+
+
+// ---------- Pro Trainer: coach mode, quiz grading, stats, presets, Free vs Pro preview gate ----------
+// Pro Preview is ON by default so the Pro features can be tested; "switch to free view" shows the locked upgrade card.
+// No checkout exists yet. Play chips are always free.
+type ProFeature = 'coach' | 'csv' | 'turbo' | 'mr';
+const COACH_KEY = 'mnp-coach-mode-v1';
+const STATS_KEY = 'mnp-trainer-stats-v1';
+const PRO_KEY = 'mnp-pro-preview-v1';
+const TURBO_KEY = 'mnp-turbo-v1';
+const BANK_KEY = 'mnp-start-bankroll-v1';
+const BANK_PRESETS = [1000, 2500, 5000];
+let proPreview = true;
+let coachMode: CoachMode = 'off';
+let turbo = false;
+let startBankroll = START_BANKROLL;
+let stats: SessionStats = emptyStats();
+let lastGrade: DecisionRecord | null = null;
+const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+{
+  const pv = lsGet(PRO_KEY);
+  if (pv === '0') proPreview = false;
+  const cm = lsGet(COACH_KEY);
+  if (cm === 'learn' || cm === 'quiz') coachMode = cm;
+  turbo = lsGet(TURBO_KEY) === '1';
+  const bk = Number(lsGet(BANK_KEY));
+  if (BANK_PRESETS.includes(bk)) startBankroll = bk;
+  try {
+    const st = JSON.parse(lsGet(STATS_KEY) ?? 'null');
+    if (st && typeof st.graded === 'number' && Array.isArray(st.log)) stats = { ...emptyStats(), ...st };
+  } catch { /* ignore */ }
+}
+const coachOn = () => proPreview && coachMode !== 'off';
+function saveStats() { lsSet(STATS_KEY, JSON.stringify(stats)); }
+
+// cards the deciding hand can see besides its own: the other hands' face-up cards
+function otherVisibleCards(spot: string): Card[] {
+  return game.spots.filter((s) => s.spot !== spot).flatMap((s) => s.cards);
+}
+let coachCache: { sig: string; ev: CoachEval } | null = null;
+function currentCoachEval(): CoachEval | null {
+  const cur = game.current;
+  if (!cur || busy) return null;
+  const bet2 = game.phase === 'decision2';
+  if (bet2 && !game.revealed[0]) return null;
+  const known = otherVisibleCards(cur.spot);
+  const sig = game.phase + '|' + cur.cards.map(cardText).join('') + '|' + (bet2 ? cardText(game.community[0]) : '') + '|' + known.map(cardText).join('') + '|' + game.unit;
+  if (coachCache && coachCache.sig === sig) return coachCache.ev;
+  const ev = bet2 ? evaluateBet2(cur.cards, game.community[0], known, game.unit) : evaluateBet1(cur.cards, known, game.unit);
+  coachCache = { sig, ev };
+  return ev;
+}
+
+const betName = (bet: 1 | 2, choice: Choice) => (choice === 'hold' ? 'HOLD BET' : 'PULL BET ' + bet);
+function learnText(ev: CoachEval): string {
+  const head = 'Coach: ' + betName(ev.bet, ev.optimal);
+  const edge = ev.tie ? ' (break-even)' : ev.optimal === 'hold' ? ' (+' + money2(ev.edgeDollars) + ' EV)' : ' (saves ' + money2(ev.edgeDollars) + ' EV)';
+  return head + edge + ' · ' + ev.reason;
+}
+function gradeText(g: DecisionRecord): string {
+  if (g.grade === 'optimal') return '✓ Optimal' + (g.tie ? ' · break-even, either choice' : ' · ' + betName(g.bet, g.choice)) ;
+  return '✗ Mistake · optimal was ' + (g.optimal === 'hold' ? 'HOLD' : 'PULL BET ' + g.bet) + ' · −' + money2(g.evLostDollars) + ' EV';
+}
+
+// called from decide() before the game advances, while the decided hand is still current
+function gradeCurrentDecision(pull: boolean) {
+  if (!coachOn() || coachMode !== 'quiz') return;
+  const cur = game.current;
+  const ev = currentCoachEval();
+  if (!cur || !ev) return;
+  const bet2 = game.phase === 'decision2';
+  const cards = cur.cards.map(cardText).join(' ') + (bet2 ? ' + ' + cardText(game.community[0]) : '');
+  lastGrade = gradeDecision(ev, pull ? 'pull' : 'hold', { spot: cur.spot, cards, unit: game.unit });
+  recordDecision(stats, lastGrade);
+  saveStats();
+}
+
+function updateCoachHud() {
+  const bar = $('coach') as HTMLButtonElement;
+  const pullBtn = $('pull'), rideBtn = $('ride');
+  pullBtn.classList.remove('coach-hint');
+  rideBtn.classList.remove('coach-hint');
+  const deciding = (game.phase === 'decision1' || game.phase === 'decision2') && !busy;
+  let text = '', cls = '';
+  if (coachOn() && coachMode === 'learn' && deciding) {
+    const ev = currentCoachEval();
+    if (ev) {
+      text = learnText(ev);
+      cls = ev.tie ? 'tie' : '';
+      (ev.optimal === 'hold' ? rideBtn : pullBtn).classList.add('coach-hint');
+    }
+  } else if (coachOn() && coachMode === 'quiz') {
+    if (lastGrade && (deciding || game.phase === 'showdown' || busy)) { text = gradeText(lastGrade); cls = 'quiz ' + (lastGrade.grade === 'optimal' ? 'good' : 'bad'); }
+    else if (deciding) { text = 'Quiz: hold or pull? the grade shows after you choose'; cls = 'quiz'; }
+  }
+  bar.hidden = !text;
+  if (bar.textContent !== text) bar.textContent = text;
+  bar.className = 'coachbar' + (cls ? ' ' + cls : '');
+  bar.dataset.coach = coachMode;
+}
+
+// one short line for the 3D board in VR
+function coachBoardLine(): string {
+  if (!coachOn() || !inVr()) return '';
+  const deciding = (game.phase === 'decision1' || game.phase === 'decision2') && !busy;
+  if (coachMode === 'learn' && deciding) { const ev = currentCoachEval(); return ev ? learnText(ev).toUpperCase() : ''; }
+  if (coachMode === 'quiz') {
+    if (lastGrade && (deciding || game.phase === 'showdown')) return ('QUIZ ' + gradeText(lastGrade)).toUpperCase();
+    if (deciding) return 'QUIZ: HOLD OR PULL? GRADE SHOWS AFTER YOU CHOOSE';
+  }
+  return '';
+}
 
 // ---------- HUD card tray (phone/desktop readability; hidden in VR) ----------
 const SUIT_GLYPH: Record<string, string> = { S: '♠', H: '♥', D: '♦', C: '♣' };
@@ -1171,6 +1309,7 @@ function refresh() {
   const show = p === 'showdown';
   const rebuyNeeded = game.needsRebuy;
   const total = game.dealCost;
+  const vr = inVr();
 
   $('bankroll').textContent = money(game.bankroll);
   const sideStillUp = game.sidePlaced.reduce((n, p) => n + (sideBetInfo(p.id).perHand ? p.wager * p.hands : p.wager), 0)
@@ -1201,6 +1340,12 @@ function refresh() {
   rebuyBtn.hidden = !(rebuyNeeded && !busy);
   ($('mute') as HTMLButtonElement).textContent = sfx.muted ? 'sfx off' : 'sfx on';
   ($('reset-settings') as HTMLButtonElement).disabled = !canReset();
+  const startTxt = money(startBankroll);
+  if (($('reset') as HTMLButtonElement).textContent !== 'reset ' + startTxt) {
+    $('reset').textContent = 'reset ' + startTxt;
+    $('reset-settings').textContent = 'reset chips (' + startTxt + ')';
+    $('rebuy').textContent = 'rebuy ' + startTxt;
+  }
   ($('reset') as HTMLButtonElement).disabled = !canReset();
   updateMusicHud();
   for (const b of document.querySelectorAll<HTMLButtonElement>('#hands button')) {
@@ -1224,7 +1369,7 @@ function refresh() {
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
       case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
       case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
-      case 'reset': refreshButton(b, 'RESET $1K', renderer.xr.isPresenting, canReset()); break;
+      case 'reset': refreshButton(b, 'RESET ' + (startBankroll >= 1000 ? '$' + startBankroll / 1000 + 'K' : money(startBankroll)), renderer.xr.isPresenting, canReset()); break;
       case 'hands1': case 'hands2': case 'hands3': {
         const n = Number(b.action.slice(5));
         refreshButton(b, n + 'H', betting, !busy, n === game.handCount);
@@ -1234,8 +1379,19 @@ function refresh() {
       case 'pull': refreshButton(b, p === 'decision2' ? 'PULL BET 2' : 'PULL BET 1', deciding, !busy); break;
       case 'ride': refreshButton(b, 'HOLD BET', deciding, !busy); break;
       case 'next': refreshButton(b, 'NEXT HAND', show && !rebuyNeeded && !busy); break;
-      case 'rebuy': refreshButton(b, 'REBUY $1,000', rebuyNeeded && !busy); break;
+      case 'rebuy': refreshButton(b, 'REBUY ' + money(startBankroll), rebuyNeeded && !busy); break;
+      case 'vrSettings': refreshButton(b, 'SETTINGS', vr, true, panelOpen && panelTab === 'settings'); break;
+      case 'vrSideBets': refreshButton(b, 'SIDE BETS', vr, true, panelOpen && panelTab === 'side'); break;
+      case 'vrCoach': refreshButton(b, 'COACH ' + (proPreview ? coachMode.toUpperCase() : 'OFF'), vr, true, coachOn()); break;
     }
+  }
+  {
+    const live = game.liveSideBets;
+    layoutSidePads(live);
+    for (const id of SIDE_BET_IDS) refreshSidePad(sidePads.get(id)!, id, vr && live.includes(id) && betting && !rebuyNeeded);
+    if (panelOpen && !vr) closePanel();
+    panelMesh.visible = panelOpen && vr;
+    drawPanel();
   }
 
   // board
@@ -1261,7 +1417,11 @@ function refresh() {
   if (rebuyNeeded && betting) { head = 'OUT OF CHIPS'; detail = 'press rebuy $1,000'; }
   else if (betting && !game.canDeal) { head = 'NOT ENOUGH CHIPS FOR ' + game.handCount + (game.handCount === 1 ? ' HAND' : ' HANDS'); detail = 'lower the bet, pick fewer hands, or reset $1,000'; }
   else if (betting) { detail = game.handCount + (game.handCount === 1 ? ' hand' : ' hands') + '  ·  ' + money(game.unit) + ' per circle  ·  deal ' + money(game.dealCost); }
+  const coachLine = coachBoardLine();
+  // VR: coach hint / quiz grade gets its own large fixed-size strip under the board (see updateCoachStrip)
   board.draw(head, detail, highlight);
+  updateCoachStrip(coachLine);
+  updateCoachHud();
 
   // banner (phone/desktop)
   if (show && game.result && !busy) {
@@ -1351,6 +1511,14 @@ function renderSideBetPaytable() {
 const ray = new THREE.Raycaster();
 const ndc = new THREE.Vector2();
 let hoverBtn: Btn3D | null = null;
+// undefined = panel not hit, null = panel hit but no control, string = control id
+function previewPanelPick(clientX: number, clientY: number): string | null | undefined {
+  if (!panelMesh.visible) return undefined;
+  ndc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const t = rayTarget(ray);
+  return t.panelHit ? t.panel : undefined;
+}
 function pickButton(clientX: number, clientY: number): Btn3D | null {
   ndc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
@@ -1429,8 +1597,11 @@ function endPointer(e: PointerEvent, cancelled: boolean) {
   pointers.delete(e.pointerId);
   if (wasSingle) {
     if (!cancelled && gesture && !gesture.moved && !gesture.multi && !renderer.xr.isPresenting) {
+      const pid = vrPreview ? previewPanelPick(e.clientX, e.clientY) : undefined;
+      if (pid) { panelAct(pid); return; }
+      if (pid === null) return; // tapped the open panel but not on a control
       const b = pickButton(e.clientX, e.clientY);
-      if (b) act(b.action);
+      if (b) { pressFeedback(b); act(b.action); }
     }
     gesture = null;
     pinch = null;
@@ -1524,7 +1695,7 @@ let playerGenre = 'All';
 let playerQuery = '';
 function openSettings() { $('player').hidden = true; $('settings').hidden = false; renderSideBetToggles(); updateMusicHud(); }
 function openPlayer() { $('settings').hidden = true; $('player').hidden = false; renderTrackList(); updateMusicHud(); }
-function closeSheets() { $('settings').hidden = true; $('player').hidden = true; }
+function closeSheets() { $('settings').hidden = true; $('player').hidden = true; $('trainer').hidden = true; $('upgrade').hidden = true; $('terms').hidden = true; }
 function matchesTrack(i: number) {
   const t = TRACKS[i];
   if (playerGenre !== 'All' && t.genre !== playerGenre) return false;
@@ -1601,10 +1772,488 @@ renderSideBetToggles();
 renderSideBetPaytable();
 
 
+
+// ---------- Pro Trainer sheets: Settings section, Trainer & Stats, upgrade card, Terms & Privacy ----------
+let sheetReturn: 'settings' | null = null;
+function requirePro(feature: ProFeature): boolean {
+  if (proPreview) return true;
+  void feature;
+  $('upgrade').hidden = false;
+  return false;
+}
+function setProPreview(on: boolean) {
+  proPreview = on;
+  lsSet(PRO_KEY, on ? '1' : '0');
+  if (!on && turbo) { turbo = false; lsSet(TURBO_KEY, '0'); }
+  refreshTrainerUi();
+  refresh();
+}
+function setCoachMode(mode: CoachMode) {
+  if (mode !== 'off' && !requirePro('coach')) return;
+  coachMode = mode;
+  lastGrade = null;
+  lsSet(COACH_KEY, mode);
+  refreshTrainerUi();
+  refresh();
+}
+function setTurbo(on: boolean) {
+  if (on && !requirePro('turbo')) return;
+  turbo = on;
+  lsSet(TURBO_KEY, on ? '1' : '0');
+  refreshTrainerUi();
+}
+function setStartBankroll(n: number) {
+  if (!BANK_PRESETS.includes(n)) return;
+  startBankroll = n;
+  lsSet(BANK_KEY, String(n));
+  if (!busy) resetBankroll();
+  refreshTrainerUi();
+  refresh();
+}
+function openTrainer() {
+  sheetReturn = $('settings').hidden ? null : 'settings';
+  closeSheets();
+  $('trainer').hidden = false;
+  refreshTrainerUi();
+}
+function closeTrainer() {
+  $('trainer').hidden = true;
+  if (sheetReturn === 'settings') openSettings();
+  sheetReturn = null;
+}
+
+function refreshTrainerUi() {
+  const locked = !proPreview;
+  $('pro-status').textContent = locked ? 'free view' : 'pro preview active';
+  $('pro-status').classList.toggle('free', locked);
+  $('pro-toggle').textContent = locked ? 'preview pro (test unlock)' : 'switch to free view';
+  const shownMode: CoachMode = locked ? 'off' : coachMode;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-coach]')) {
+    const m = b.dataset.coach as CoachMode;
+    b.classList.toggle('sel', m === shownMode);
+    b.classList.toggle('locked', locked && m !== 'off');
+    b.setAttribute('aria-pressed', String(m === shownMode));
+  }
+  for (const id of ['turbo', 'turbo-trainer']) {
+    const b = $(id);
+    b.textContent = turbo && !locked ? 'on' : 'off';
+    b.setAttribute('aria-pressed', String(turbo && !locked));
+    b.classList.toggle('sel', turbo && !locked);
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-bank]')) {
+    const on = Number(b.dataset.bank) === startBankroll;
+    b.classList.toggle('sel', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+  const acc = accuracyPct(stats);
+  $('st-acc').textContent = acc === null ? '—' : Math.round(acc) + '%';
+  $('st-graded').textContent = String(stats.graded);
+  $('st-streak').textContent = String(stats.streak);
+  $('st-mistakes').textContent = String(stats.mistakes);
+  $('st-evlost').textContent = money2(stats.evLostDollars);
+  const log = $('decision-log');
+  log.innerHTML = '';
+  if (!stats.log.length) {
+    const d = document.createElement('div');
+    d.className = 'dempty';
+    d.textContent = 'no graded decisions yet · set coach mode to quiz and play a hand';
+    log.appendChild(d);
+  }
+  for (const r of [...stats.log].reverse()) {
+    const d = document.createElement('div');
+    d.className = 'drow ' + r.grade;
+    d.dataset.grade = r.grade;
+    const b = document.createElement('b');
+    b.textContent = (r.grade === 'optimal' ? '✓ ' : '✗ ') + r.spot + ' · bet ' + r.bet + ' · ' + r.cards + ' · you: ' + r.choice;
+    const sm = document.createElement('small');
+    sm.textContent = (r.grade === 'optimal' ? 'optimal' : 'optimal was ' + r.optimal + ' · −' + money2(r.evLostDollars) + ' EV') + ' · ' + r.reason;
+    d.append(b, sm);
+    log.appendChild(d);
+  }
+  $('mr-state').textContent = mrSupported ? 'passthrough available' : 'quest 3 / 3s in the headset browser';
+}
+
+function exportCsv() {
+  if (!requirePro('csv')) return;
+  const blob = new Blob([historyCsv(stats.log)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mesa-nights-poker-hand-history.csv';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-coach]')) b.addEventListener('click', () => { sfx.unlock(); setCoachMode(b.dataset.coach as CoachMode); });
+for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-bank]')) b.addEventListener('click', () => { sfx.unlock(); setStartBankroll(Number(b.dataset.bank)); });
+for (const id of ['turbo', 'turbo-trainer']) $(id).addEventListener('click', () => { sfx.unlock(); setTurbo(!(turbo && proPreview)); });
+$('pro-toggle').addEventListener('click', () => { sfx.unlock(); setProPreview(!proPreview); });
+$('open-trainer').addEventListener('click', () => { sfx.unlock(); openTrainer(); });
+$('coach').addEventListener('click', () => { sfx.unlock(); openTrainer(); });
+$('trainer-close').addEventListener('click', closeTrainer);
+$('trainer').addEventListener('click', (e) => { if (e.target === $('trainer')) closeTrainer(); });
+$('reset-stats').addEventListener('click', () => { stats = emptyStats(); lastGrade = null; saveStats(); refreshTrainerUi(); refresh(); });
+$('export-csv').addEventListener('click', exportCsv);
+$('upgrade-close').addEventListener('click', () => { $('upgrade').hidden = true; });
+$('upgrade').addEventListener('click', (e) => { if (e.target === $('upgrade')) $('upgrade').hidden = true; });
+$('preview-pro').addEventListener('click', () => { setProPreview(true); $('upgrade').hidden = true; });
+$('open-terms').addEventListener('click', () => { $('terms').hidden = false; });
+$('terms-close').addEventListener('click', () => { $('terms').hidden = true; });
+$('terms-ok').addEventListener('click', () => { $('terms').hidden = true; });
+$('terms').addEventListener('click', (e) => { if (e.target === $('terms')) $('terms').hidden = true; });
+
+
+// ---------- VR controls: 3D side-bet pads, SETTINGS / SIDE BETS / COACH buttons, floating VR Control Panel ----------
+// HTML sheets are hidden while presenting (body.xr .modal), so VR gets its own world-space controls.
+// Everything here is VR-only (or VR-preview for headless proof shots) and never touches the phone/desktop HUD.
+let vrPreview = false;
+const inVr = () => renderer.xr.isPresenting || vrPreview;
+const PAD_TILT = -(Math.PI / 2 - THREE.MathUtils.degToRad(18)); // 18° up from flat, like the tilted cards
+
+type SideBetId = (typeof SIDE_BET_IDS)[number];
+const sidePads = new Map<SideBetId, Btn3D>();
+for (const id of SIDE_BET_IDS) {
+  const b = makeButton(('side:' + id) as Action, sideBetInfo(id).name.toUpperCase(), 'dark', 0, 0.8, 0.43, 0.25, 0.125);
+  b.mesh.rotation.x = PAD_TILT;
+  b.mesh.position.y = 0.9;
+  b.mesh.visible = false;
+  sidePads.set(id, b);
+}
+const settingsBtn = makeButton('vrSettings', 'SETTINGS', 'gold', 0.56, 0.86, 0.3, 0.2, 0.08);
+const sideBetsBtn = makeButton('vrSideBets', 'SIDE BETS', 'gold', -0.56, 0.86, 0.3, 0.2, 0.08);
+const coachBtn = makeButton('vrCoach', 'COACH OFF', 'dark', 0.46, 0.8, -0.2, 0.2, 0.06);
+for (const b of [settingsBtn, sideBetsBtn, coachBtn]) b.mesh.visible = false;
+
+// two-line high-contrast pad label: side-bet name + current wager
+const padSig = new Map<Btn3D, string>();
+function padTexture(name: string, wager: string, on: boolean, hover: boolean, pressed: boolean) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = pressed ? '#ffe28a' : on ? '#1f7a45' : '#10131c';
+  ctx.beginPath(); ctx.roundRect(6, 6, 500, 244, 36); ctx.fill();
+  ctx.lineWidth = hover || pressed ? 18 : 10;
+  ctx.strokeStyle = hover || pressed ? '#ffffff' : on ? '#ffe28a' : '#f3d58a';
+  ctx.beginPath(); ctx.roundRect(6, 6, 500, 244, 36); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = pressed ? '#1a1206' : '#ffffff';
+  ctx.font = 'bold 64px Arial, sans-serif';
+  let size = 64;
+  while (ctx.measureText(name).width > 460 && size > 36) { size -= 2; ctx.font = 'bold ' + size + 'px Arial, sans-serif'; }
+  ctx.fillText(name, 256, 84);
+  ctx.fillStyle = pressed ? '#1a1206' : on ? '#ffe28a' : '#cfd6e6';
+  ctx.font = 'bold 78px Arial, sans-serif';
+  ctx.fillText(wager, 256, 180);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+let pressedBtn: Btn3D | null = null;
+function refreshSidePad(b: Btn3D, id: SideBetId, visible: boolean) {
+  b.mesh.visible = visible;
+  b.enabled = visible && game.phase === 'betting' && !busy;
+  if (!visible) return;
+  const w = game.sideWager[id];
+  const label = w > 0 ? '$' + w : 'OFF';
+  const hover = hoverBtn === b, pressed = pressedBtn === b;
+  const sig = [label, hover, pressed, b.enabled].join('|');
+  if (padSig.get(b) !== sig) {
+    padSig.set(b, sig);
+    const mat = b.mesh.material as THREE.MeshBasicMaterial;
+    mat.map?.dispose();
+    mat.map = padTexture(sideBetInfo(id).name.toUpperCase(), label, w > 0, hover, pressed);
+    mat.needsUpdate = true;
+    b.label = sideBetInfo(id).name.toUpperCase() + ' ' + label;
+  }
+  (b.mesh.material as THREE.MeshBasicMaterial).opacity = b.enabled ? 1 : 0.5;
+}
+function layoutSidePads(live: SideBetId[]) {
+  const n = live.length;
+  if (!n) return;
+  const spacing = Math.min(0.27, 1.3 / n);
+  const w = Math.min(0.25, spacing - 0.02);
+  live.forEach((id, i) => {
+    const b = sidePads.get(id)!;
+    b.mesh.position.x = (i - (n - 1) / 2) * spacing;
+    b.mesh.scale.set(w / 0.25, 1, 1);
+  });
+}
+
+// ----- floating VR Control Panel (one canvas texture = 1 draw call) -----
+type PanelTab = 'music' | 'side' | 'settings';
+let panelOpen = false;
+let panelTab: PanelTab = 'music';
+const PANEL_W = 1280, PANEL_H = 860;
+const panelCanvas = document.createElement('canvas');
+panelCanvas.width = PANEL_W; panelCanvas.height = PANEL_H;
+const panelTex = new THREE.CanvasTexture(panelCanvas);
+panelTex.colorSpace = THREE.SRGBColorSpace;
+panelTex.anisotropy = 4;
+const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.78 * PANEL_H / PANEL_W), new THREE.MeshBasicMaterial({ map: panelTex, transparent: true }));
+panelMesh.position.set(0, 1.06, 0.1);
+panelMesh.rotation.x = -THREE.MathUtils.degToRad(14);
+panelMesh.visible = false;
+panelMesh.renderOrder = 6;
+(panelMesh.material as THREE.MeshBasicMaterial).depthTest = false;
+buttonRoot.add(panelMesh);
+interface Region { id: string; x: number; y: number; w: number; h: number }
+let panelRegions: Region[] = [];
+let panelHover: string | null = null;
+let panelPressed: string | null = null;
+let panelSig = '';
+
+function panelButton(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, w: number, h: number, label: string, opts: { active?: boolean; style?: 'gold' | 'dark' | 'green' | 'red'; font?: number; disabled?: boolean } = {}) {
+  panelRegions.push({ id, x, y, w, h });
+  const active = Boolean(opts.active), hover = panelHover === id, pressed = panelPressed === id;
+  const style = opts.style ?? 'dark';
+  ctx.fillStyle = pressed ? '#ffe28a' : active ? '#f0c860' : style === 'gold' ? '#b8862c' : style === 'green' ? '#1f8f4e' : style === 'red' ? '#a8322c' : '#262c3c';
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 22); ctx.fill();
+  ctx.lineWidth = hover || pressed ? 10 : 5;
+  ctx.strokeStyle = hover || pressed ? '#ffffff' : active ? '#ffffff' : '#f3d58a';
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 22); ctx.stroke();
+  ctx.fillStyle = pressed || active ? '#1a1206' : '#ffffff';
+  ctx.globalAlpha = opts.disabled ? 0.45 : 1;
+  ctx.font = 'bold ' + (opts.font ?? 46) + 'px Arial, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let size = opts.font ?? 46;
+  while (ctx.measureText(label).width > w - 28 && size > 26) { size -= 2; ctx.font = 'bold ' + size + 'px Arial, sans-serif'; }
+  ctx.fillText(label, x + w / 2, y + h / 2 + 2);
+  ctx.globalAlpha = 1;
+}
+
+function drawPanel(force = false) {
+  if (!panelOpen) return;
+  const ms = music.state();
+  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proPreview, turbo, tableLevel, startBankroll, game.phase, busy]);
+  if (!force && sig === panelSig) return;
+  panelSig = sig;
+  panelRegions = [];
+  const ctx = panelCanvas.getContext('2d')!;
+  ctx.clearRect(0, 0, PANEL_W, PANEL_H);
+  ctx.fillStyle = 'rgba(8, 14, 20, 0.96)';
+  ctx.beginPath(); ctx.roundRect(4, 4, PANEL_W - 8, PANEL_H - 8, 40); ctx.fill();
+  ctx.lineWidth = 10; ctx.strokeStyle = '#c8824f';
+  ctx.beginPath(); ctx.roundRect(8, 8, PANEL_W - 16, PANEL_H - 16, 38); ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 50px Georgia, serif';
+  ctx.fillText('MESA NIGHTS CONTROLS', 44, 66);
+  panelButton(ctx, 'close', PANEL_W - 230, 26, 190, 80, 'CLOSE', { style: 'red', font: 44 });
+
+  const tabs: [PanelTab, string][] = [['music', 'MUSIC'], ['side', 'SIDE BETS'], ['settings', 'SETTINGS']];
+  tabs.forEach(([t, label], i) => panelButton(ctx, 'tab:' + t, 44 + i * 400, 126, 380, 86, label, { active: panelTab === t, font: 48 }));
+
+  if (panelTab === 'music') {
+    ctx.fillStyle = '#0b2a2b';
+    ctx.beginPath(); ctx.roundRect(44, 236, PANEL_W - 88, 190, 24); ctx.fill();
+    ctx.strokeStyle = '#d8b25e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(44, 236, PANEL_W - 88, 190, 24); ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 36px Arial, sans-serif';
+    ctx.fillText(ms.enabled ? 'NOW PLAYING' : 'PAUSED  ·  NOW SELECTED', PANEL_W / 2, 276);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 68px Arial, sans-serif';
+    let s = 68; while (ctx.measureText(ms.title).width > PANEL_W - 140 && s > 40) { s -= 2; ctx.font = 'bold ' + s + 'px Arial, sans-serif'; }
+    ctx.fillText(ms.title, PANEL_W / 2, 342);
+    ctx.fillStyle = '#cfe8e0'; ctx.font = 'bold 40px Arial, sans-serif';
+    ctx.fillText(ms.genre + '  ·  ' + music.track.album, PANEL_W / 2, 398);
+    panelButton(ctx, 'prev', 44, 452, 370, 110, '◀ PREV', { font: 52 });
+    panelButton(ctx, 'play', 454, 452, 372, 110, ms.enabled ? '❚❚ PAUSE' : '▶ PLAY', { style: ms.enabled ? 'green' : 'gold', active: false, font: 52 });
+    panelButton(ctx, 'next', 866, 452, 370, 110, 'NEXT ▶', { font: 52 });
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 44px Arial, sans-serif';
+    ctx.fillText('VOLUME', 60, 640);
+    panelButton(ctx, 'volDown', 300, 586, 170, 108, '−', { font: 72 });
+    ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff'; ctx.font = 'bold 56px Arial, sans-serif';
+    ctx.fillText(Math.round(ms.volume * 100) + '%', 600, 640);
+    panelButton(ctx, 'volUp', 730, 586, 170, 108, '+', { font: 72 });
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 44px Arial, sans-serif';
+    ctx.fillText('GENRE', 60, 770);
+    panelButton(ctx, 'genre', 300, 716, 936, 108, playerGenre.toUpperCase() + '   ▸', { font: 48 });
+  } else if (panelTab === 'side') {
+    ctx.textAlign = 'left'; ctx.fillStyle = '#cfe8e0'; ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.fillText('turn each desert side bet on or off · saved on this headset', 50, 244);
+    SIDE_BETS.forEach((info, i) => {
+      const y = 272 + i * 112;
+      const on = game.sideActive[info.id];
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 50px Arial, sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText(info.name.toUpperCase(), 60, y + 46);
+      ctx.fillStyle = '#b9c2d4'; ctx.font = '32px Arial, sans-serif';
+      ctx.fillText(info.id === 'tripleMesa' ? '3-hand mode only' : info.perHand ? 'per hand' : 'once per deal', 62, y + 88);
+      panelButton(ctx, 'side:' + info.id, 880, y + 8, 356, 96, on ? 'ON' : 'OFF', { active: on, font: 52 });
+    });
+  } else {
+    const locked = !proPreview;
+    const rows: { label: string; y: number }[] = [
+      { label: 'COACH MODE' + (locked ? ' (PRO)' : ''), y: 262 },
+      { label: 'TURBO DEAL' + (locked ? ' (PRO)' : ''), y: 372 },
+      { label: 'TABLE HEIGHT', y: 482 },
+      { label: 'STARTING CHIPS', y: 592 },
+    ];
+    for (const r of rows) { ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 42px Arial, sans-serif'; ctx.fillText(r.label, 50, r.y + 44); }
+    (['off', 'learn', 'quiz'] as CoachMode[]).forEach((m, i) => panelButton(ctx, 'coach:' + m, 440 + i * 266, rows[0].y, 250, 90, m.toUpperCase(), { active: (locked ? 'off' : coachMode) === m, font: 44 }));
+    panelButton(ctx, 'turbo', 440, rows[1].y, 782, 90, turbo && !locked ? 'ON' : 'OFF', { active: turbo && !locked, font: 44 });
+    TABLE_LEVEL_NAMES.forEach((n, i) => panelButton(ctx, 'table:' + i, 440 + i * 266, rows[2].y, 250, 90, n, { active: tableLevel === i, font: 44 }));
+    BANK_PRESETS.forEach((n, i) => panelButton(ctx, 'bank:' + n, 440 + i * 266, rows[3].y, 250, 90, '$' + n.toLocaleString('en-US'), { active: startBankroll === n, font: 44 }));
+    panelButton(ctx, 'reset', 440, 702, 782, 100, 'RESET $' + (startBankroll / 1000) + 'K', { style: 'gold', font: 50, disabled: !canReset() });
+    ctx.textAlign = 'center'; ctx.fillStyle = '#b9c2d4'; ctx.font = '30px Arial, sans-serif';
+    ctx.fillText('play chips only · reset is always free', PANEL_W / 2, 826);
+  }
+  panelTex.needsUpdate = true;
+}
+
+function openPanel(tab: PanelTab) {
+  panelOpen = true;
+  panelTab = tab;
+  panelMesh.visible = inVr();
+  panelSig = '';
+  drawPanel(true);
+}
+function closePanel() {
+  panelOpen = false;
+  panelMesh.visible = false;
+  panelHover = null;
+}
+
+function selectTrack(i: number) {
+  if (music.enabled) music.playIndex(i);
+  else { music.index = (i - 1 + TRACKS.length) % TRACKS.length; music.next(); } // loads i without starting playback
+}
+// genre-aware skip: respects the genre filter chosen on the panel / music player
+function genreStep(dir: 1 | -1) {
+  const n = TRACKS.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (music.index + dir * k + n * 2) % n;
+    if (playerGenre === 'All' || TRACKS[i].genre === playerGenre) return i;
+  }
+  return music.index;
+}
+function cycleGenre() {
+  const list = ['All', ...GENRES];
+  playerGenre = list[(list.indexOf(playerGenre) + 1) % list.length];
+  renderGenres();
+  renderTrackList();
+  if (playerGenre !== 'All' && music.track.genre !== playerGenre) {
+    const i = TRACKS.findIndex((t) => t.genre === playerGenre);
+    if (i >= 0) selectTrack(i);
+  }
+  updateMusicHud();
+}
+
+function panelAct(id: string) {
+  sfx.unlock();
+  if (id === 'close') { closePanel(); sfx.click(); refresh(); return; }
+  if (id.startsWith('tab:')) { panelTab = id.slice(4) as PanelTab; sfx.click(); }
+  else if (id === 'play') music.toggle();
+  else if (id === 'next') { const i = genreStep(1); if (playerGenre === 'All') music.next(); else selectTrack(i); }
+  else if (id === 'prev') { const i = genreStep(-1); if (playerGenre === 'All') music.prev(); else selectTrack(i); }
+  else if (id === 'volDown') music.setVolume(Math.round((music.el.volume - 0.1) * 10) / 10);
+  else if (id === 'volUp') music.setVolume(Math.round((music.el.volume + 0.1) * 10) / 10);
+  else if (id === 'genre') cycleGenre();
+  else if (id.startsWith('side:')) {
+    const sid = id.slice(5) as SideBetId;
+    game.setSideActive(sid, !game.sideActive[sid]);
+    saveSideActive();
+    renderSideBetToggles();
+    renderSideBetPaytable();
+    sfx.click();
+  } else if (id.startsWith('coach:')) {
+    const m = id.slice(6) as CoachMode;
+    if (m === 'off' || proPreview) setCoachMode(m);
+  } else if (id === 'turbo') { if (proPreview) setTurbo(!turbo); }
+  else if (id.startsWith('table:')) setTableLevel(Number(id.slice(6)));
+  else if (id.startsWith('bank:')) setStartBankroll(Number(id.slice(5)));
+  else if (id === 'reset') resetBankroll();
+  refresh();
+  drawPanel();
+}
+
+function cycleCoach() {
+  const order: CoachMode[] = ['off', 'learn', 'quiz'];
+  if (!proPreview) { coachMode = 'off'; refresh(); return; }
+  setCoachMode(order[(order.indexOf(coachMode) + 1) % order.length]);
+}
+
+// panel hit test from a raycaster hit
+function panelRegionAt(hit: THREE.Intersection): string | null {
+  if (!hit.uv) return null;
+  const x = hit.uv.x * PANEL_W, y = (1 - hit.uv.y) * PANEL_H;
+  const r = panelRegions.find((g) => x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h);
+  return r ? r.id : null;
+}
+function pressFeedback(b: Btn3D | null) {
+  if (!b) return;
+  pressedBtn = b;
+  b.mesh.scale.y *= 0.92;
+  setTimeout(() => { pressedBtn = null; b.mesh.scale.y /= 0.92; padSig.delete(b); refresh(); }, 140);
+  padSig.delete(b);
+}
+
+
+// ---------- VR coach strip: dedicated 3D strip under the paytable board, fixed large font (never shrinks below 32 px) ----------
+const COACH_STRIP_FONT = 40;
+let coachStripFontPx = 0;
+const coachStripCanvas = document.createElement('canvas');
+coachStripCanvas.width = 1280; coachStripCanvas.height = 220;
+const coachStripTex = new THREE.CanvasTexture(coachStripCanvas);
+coachStripTex.colorSpace = THREE.SRGBColorSpace;
+const coachStrip = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 0.22), new THREE.MeshBasicMaterial({ map: coachStripTex, transparent: true }));
+coachStrip.scale.setScalar(0.74);
+coachStrip.position.set(0, 0.95 - 0.4 * 0.74 - 0.115 * 0.74 - 0.01 - TABLE_DROP, -1.24);
+coachStrip.visible = false;
+scene.add(coachStrip);
+let coachStripSig = '';
+function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const words = text.split(' ');
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function updateCoachStrip(line: string) {
+  const show = Boolean(line) && inVr();
+  coachStrip.visible = show;
+  if (!show) { coachStripSig = ''; return; }
+  if (line === coachStripSig) return;
+  coachStripSig = line;
+  const ctx = coachStripCanvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 1280, 220);
+  const good = /OPTIMAL/.test(line), bad = /MISTAKE/.test(line);
+  ctx.fillStyle = bad ? 'rgba(90, 18, 16, 0.96)' : good ? 'rgba(14, 70, 36, 0.96)' : 'rgba(6, 25, 26, 0.96)';
+  ctx.beginPath(); ctx.roundRect(4, 4, 1272, 212, 28); ctx.fill();
+  ctx.lineWidth = 6; ctx.strokeStyle = '#f3d58a';
+  ctx.beginPath(); ctx.roundRect(6, 6, 1268, 208, 26); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  // fixed size; wrap onto up to 3 lines instead of shrinking. Only if 3 lines still overflow, step down to 32 px minimum.
+  let size = COACH_STRIP_FONT;
+  let lines: string[] = [];
+  for (;;) {
+    ctx.font = 'bold ' + size + 'px Arial, sans-serif';
+    lines = wrapLines(ctx, line, 1210);
+    if (lines.length <= 3 || size <= 32) break;
+    size -= 2;
+  }
+  coachStripFontPx = size;
+  const lh = size * 1.2;
+  const y0 = 110 - ((lines.length - 1) * lh) / 2;
+  lines.slice(0, 3).forEach((l, i) => ctx.fillText(l, 640, y0 + i * lh));
+  coachStripTex.needsUpdate = true;
+}
+
 // ---------- WebXR ----------
 const vrBtn = $('vr-btn') as HTMLButtonElement;
 let vrSupported = false;
+let mrSupported = false;
+let mrActive = false;
+let pendingMr = false;
+const mrBtn = $('mr-btn') as HTMLButtonElement;
 if (navigator.xr) {
+  navigator.xr.isSessionSupported('immersive-ar').then((ok) => {
+    mrSupported = ok;
+    mrBtn.hidden = !ok;
+    refreshTrainerUi();
+  }).catch(() => { mrSupported = false; });
   navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
     vrSupported = ok;
     vrBtn.textContent = ok ? 'enter VR' : 'VR not available on this device';
@@ -1624,6 +2273,46 @@ vrBtn.addEventListener('click', async () => {
   }
 });
 
+
+// Mixed reality (Quest 3 / 3S color passthrough): hide the desert lounge so only the table, cards, chips, shoe,
+// 3D paytable and felt buttons float in the player's real room.
+const savedBackground = scene.background;
+function setMrView(on: boolean) {
+  mrActive = on;
+  if (desertRoom) desertRoom.visible = !on;
+  if (skyMesh) skyMesh.visible = !on;
+  shadow.visible = !on;
+  if (on) {
+    scene.background = null;
+    renderer.setClearColor(0x000000, 0);
+    renderer.setClearAlpha(0);
+  } else {
+    scene.background = savedBackground;
+    renderer.setClearColor(0x000000, 1);
+    renderer.setClearAlpha(1);
+  }
+  document.body.classList.toggle('mr-preview', on);
+}
+async function enterMr() {
+  sfx.unlock();
+  if (!requirePro('mr')) return;
+  if (!navigator.xr || !mrSupported) {
+    $('mr-state').textContent = 'mixed reality needs the Quest 3 / 3S browser';
+    return;
+  }
+  try {
+    pendingMr = true;
+    const session = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] });
+    await renderer.xr.setSession(session);
+  } catch (e) {
+    pendingMr = false;
+    mrBtn.textContent = 'could not start MR, try again';
+    console.warn(e);
+  }
+}
+mrBtn.addEventListener('click', enterMr);
+$('mr-trainer').addEventListener('click', enterMr);
+
 // controllers + hands: ray + trigger / pinch (both fire 'select')
 const xrRays: THREE.Line[] = [];
 const hoveredXr: (Btn3D | null)[] = [null, null];
@@ -1634,27 +2323,42 @@ for (let i = 0; i < 2; i++) {
   line.scale.z = 2;
   ctrl.add(line);
   xrRays.push(line);
-  ctrl.addEventListener('selectstart', () => {
-    sfx.unlock();
-    const b = hoveredXr[i];
-    if (b && b.enabled) act(b.action);
-  });
+  ctrl.addEventListener('selectstart', () => xrSelect(i));
   rig.add(ctrl);
   const hand = renderer.xr.getHand(i);
   const hg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
   const hline = new THREE.Line(hg, new THREE.LineBasicMaterial({ color: 0x9fe0ff, transparent: true, opacity: 0.7 }));
   hline.scale.z = 2;
   hand.add(hline);
-  hand.addEventListener('selectstart', () => {
-    sfx.unlock();
-    const b = hoveredXr[i];
-    if (b && b.enabled) act(b.action);
-  });
+  hand.addEventListener('selectstart', () => xrSelect(i));
   rig.add(hand);
 }
 
 const tmpM = new THREE.Matrix4();
 const xrRay = new THREE.Raycaster();
+const hoveredPanelXr: (string | null)[] = [null, null];
+function xrSelect(i: number) {
+  sfx.unlock();
+  const pid = hoveredPanelXr[i];
+  if (pid) {
+    panelPressed = pid;
+    panelAct(pid);
+    setTimeout(() => { panelPressed = null; drawPanel(); }, 140);
+    drawPanel();
+    return;
+  }
+  const b = hoveredXr[i];
+  if (b && b.enabled) { pressFeedback(b); act(b.action); }
+}
+// nearest target under a ray: a visible 3D button, or the open VR panel (which blocks buttons behind it)
+function rayTarget(rc: THREE.Raycaster): { button: Btn3D | null; panel: string | null; panelHit: boolean; distance: number } {
+  const hits = rc.intersectObjects(buttons.filter((b) => b.mesh.visible).map((b) => b.mesh), false);
+  const ph = panelMesh.visible ? rc.intersectObject(panelMesh, false) : [];
+  // the panel is drawn on top (depthTest off), so it always wins over buttons behind it
+  if (ph.length) return { button: null, panel: panelRegionAt(ph[0]), panelHit: true, distance: ph[0].distance };
+  const b = hits.length ? buttons.find((x) => x.mesh === hits[0].object) ?? null : null;
+  return { button: b && b.enabled ? b : null, panel: null, panelHit: false, distance: hits.length ? hits[0].distance : 2 };
+}
 function updateXrPointers() {
   for (let i = 0; i < 2; i++) {
     const ctrl = renderer.xr.getController(i);
@@ -1678,15 +2382,17 @@ function updateXrPointers() {
       xrRay.set(new THREE.Vector3().setFromMatrixPosition(ctrl.matrixWorld), new THREE.Vector3(0, 0, -1).applyMatrix4(tmpM));
     }
     if (!source) { hoveredXr[i] = null; continue; }
-    const hits = xrRay.intersectObjects(buttons.filter((b) => b.mesh.visible).map((b) => b.mesh), false);
-    const b = hits.length ? buttons.find((x) => x.mesh === hits[0].object) ?? null : null;
-    hoveredXr[i] = b && b.enabled ? b : null;
+    const t = rayTarget(xrRay);
+    hoveredXr[i] = t.button;
+    hoveredPanelXr[i] = t.panel;
     if (line) {
-      line.scale.z = hits.length ? hits[0].distance : 2;
-      (line.material as THREE.LineBasicMaterial).color.setHex(hoveredXr[i] ? 0x7dff9a : 0xffd98a);
+      line.scale.z = t.distance;
+      (line.material as THREE.LineBasicMaterial).color.setHex(t.button || t.panel ? 0x7dff9a : 0xffd98a);
     }
   }
   const h = hoveredXr[0] ?? hoveredXr[1];
+  const hp = hoveredPanelXr[0] ?? hoveredPanelXr[1];
+  if (hp !== panelHover) { panelHover = hp; drawPanel(); }
   if (h !== hoverBtn) { hoverBtn = h; refresh(); }
 }
 
@@ -1697,9 +2403,14 @@ renderer.xr.addEventListener('sessionstart', () => {
   rig.position.set(0, 0, VR_SEAT_Z); // seated player set back from the front rail so the near cards stay inside the vertical FOV
   rig.rotation.set(0, 0, 0);
   camera.rotation.set(0, 0, 0);
+  if (pendingMr) setMrView(true);
+  refresh();
 });
 renderer.xr.addEventListener('sessionend', () => {
   document.body.classList.remove('xr');
+  pendingMr = false;
+  if (mrActive) setMrView(false);
+  closePanel();
   placeCamera();
   updateViewHud();
   refresh();
@@ -1708,7 +2419,7 @@ renderer.xr.addEventListener('sessionend', () => {
 // ---------- resize / loop ----------
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
-  if (!renderer.xr.isPresenting) placeCamera();
+  if (!renderer.xr.isPresenting && !vrPreview) placeCamera();
 });
 placeCamera();
 
@@ -1740,8 +2451,62 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
+
+// headless / desktop VR preview: shows the VR-only controls from a seated-player viewpoint (proof shots + tests)
+function setVrPreview(on: boolean, mr = false) {
+  vrPreview = on;
+  document.body.classList.toggle('xr', on);
+  if (on) {
+    camTween = null;
+    rig.position.set(0, 0, VR_SEAT_Z);
+    rig.rotation.set(0, 0, 0);
+    camera.position.set(0, 1.2, 0);
+    camera.rotation.set(-0.42, 0, 0);
+    camera.fov = 60;
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+  } else {
+    closePanel();
+    camera.position.set(0, 0, 0);
+    camera.rotation.set(0, 0, 0);
+    rig.position.set(0, 0, 0);
+    placeCamera();
+  }
+  setMrView(on && mr);
+  refresh();
+}
+function vrUiState() {
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const proj = (o: THREE.Object3D) => { const v = o.getWorldPosition(new THREE.Vector3()).project(camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }; };
+  const pads = SIDE_BET_IDS.filter((id) => sidePads.get(id)!.mesh.visible).map((id) => {
+    const b = sidePads.get(id)!;
+    const tilt = 90 + THREE.MathUtils.radToDeg(b.mesh.rotation.x);
+    const gp = b.mesh.geometry as THREE.PlaneGeometry;
+    return { id, label: b.label, wager: game.sideWager[id], tiltDeg: +tilt.toFixed(1), w: +(gp.parameters.width * b.mesh.scale.x).toFixed(3), h: gp.parameters.height, ...proj(b.mesh) };
+  });
+  const panelPos = panelMesh.getWorldPosition(new THREE.Vector3());
+  const eye = camera.getWorldPosition(new THREE.Vector3());
+  const pgp = panelMesh.geometry as THREE.PlaneGeometry;
+  return {
+    vr: inVr(), preview: vrPreview, panelOpen, panelVisible: panelMesh.visible, panelTab,
+    panelDistance: +panelPos.distanceTo(eye).toFixed(3), panelY: +panelPos.y.toFixed(3),
+    regions: panelMesh.visible ? panelRegions.map((g) => {
+      const u = (g.x + g.w / 2) / PANEL_W - 0.5, v = 0.5 - (g.y + g.h / 2) / PANEL_H;
+      const wp = panelMesh.localToWorld(new THREE.Vector3(u * pgp.parameters.width, v * pgp.parameters.height, 0)).project(camera);
+      return { id: g.id, x: (wp.x + 1) / 2 * innerWidth, y: (1 - wp.y) / 2 * innerHeight };
+    }) : [],
+    pads,
+    vrButtons: [settingsBtn, sideBetsBtn, coachBtn].filter((b) => b.mesh.visible).map((b) => ({ action: b.action, label: b.label, ...proj(b.mesh) })),
+    coachStrip: { visible: coachStrip.visible, fontPx: coachStripFontPx, text: coachStripSig },
+    genre: playerGenre, sideActive: { ...game.sideActive }, decisionLocks,
+    drawCalls: renderer.info.render.calls,
+  };
+}
+
 // ---------- boot ----------
 loadModels().then(() => {
+  refreshTrainerUi();
   refresh();
   $('loading').hidden = true;
   const api = {
@@ -1776,6 +2541,10 @@ loadModels().then(() => {
       void table;
       return { feltY: FELT_Y, tableLevel, tableLevelName: TABLE_LEVEL_NAMES[tableLevel], rigZ: rig.position.z, cardPitchDeg: THREE.MathUtils.radToDeg(CARD_PITCH), felt: bounds('felt'), rail: bounds('rail'), column: bounds('column'), foot: bounds('foot'), base: bounds('base'), cards, vw: innerWidth, vh: innerHeight };
     },
+    mr: (preview?: boolean) => { if (typeof preview === 'boolean') setMrView(preview); return { mrSupported, mrActive, roomVisible: Boolean(desertRoom?.visible) && Boolean(skyMesh?.visible), clearAlpha: renderer.getClearAlpha(), background: scene.background !== null }; },
+    vrUi: vrUiState,
+    vrPreview: (on: boolean, mr = false) => { setVrPreview(on, mr); return vrUiState(); },
+    trainer: () => ({ proPreview, coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? 'hold' : $('pull').classList.contains('coach-hint') ? 'pull' : null), evalNow: currentCoachEval() }),
     view: () => ({ mode: viewMode, seat, moving: Boolean(camTween), x: curPos.x, y: curPos.y, z: curPos.z, yaw, pitch, zoom, fov,
       stickVisible: !($('stick') as HTMLElement).hidden, viewbarVisible: getComputedStyle($('viewbar')).display !== 'none' }),
   };
