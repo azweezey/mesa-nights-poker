@@ -4,10 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <meta name="theme-color" content="#1c0f1c" />
-  <title>Mesa Nights Poker · Arizona Desert Lounge</title>
+  <title>Mesa Nights Poker · 3D/VR Poker Strategy Trainer &amp; Table Simulator</title>
   <link rel="icon" href="data:," />
-  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-XdREmkH5.js"></script>
-  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-B_prwgB_.css">
+  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-BjZTpXeX.js"></script>
+  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-DD7tRa5_.css">
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -47,6 +47,7 @@
       <button data-unit="100" class="chip">$100</button>
       <button id="reset" class="small">reset $1,000</button>
     </div>
+    <button id="coach" class="coachbar" type="button" hidden aria-live="polite"></button>
     <div id="actions" class="row">
       <button id="deal" class="primary">deal $75</button>
       <button id="pull" class="warn" hidden>pull bet 1</button>
@@ -56,6 +57,7 @@
     </div>
     <div class="row vrow">
       <button id="vr-btn" class="vr">checking VR…</button>
+      <button id="mr-btn" class="vr mr" hidden>enter MR</button>
       <span id="hint" class="hint">drag to look · scroll to zoom · stand / walk to move · play chips only</span>
     </div>
   </div>
@@ -74,7 +76,24 @@
         <div class="sbhead"><span class="slbl">active side bets</span><span class="sbhint">tap to turn on / off</span></div>
         <div id="sidebet-toggles"></div>
       </div>
+      <div class="sbsec pro">
+        <div class="sbhead"><span class="slbl">pro trainer</span><span id="pro-status" class="sbhint"></span></div>
+        <div class="srow2"><span class="slbl">coach mode</span>
+          <div class="seg" role="group" aria-label="coach mode">
+            <button data-coach="off" class="segb">off</button><button data-coach="learn" class="segb">learn</button><button data-coach="quiz" class="segb">quiz</button>
+          </div>
+        </div>
+        <div class="srow2"><span class="slbl">turbo deal</span><button id="turbo" class="toggle" aria-pressed="false">off</button></div>
+        <div class="srow2"><span class="slbl">starting chips</span>
+          <div class="seg" role="group" aria-label="starting play chips">
+            <button data-bank="1000" class="segb">$1,000</button><button data-bank="2500" class="segb">$2,500</button><button data-bank="5000" class="segb">$5,000</button>
+          </div>
+        </div>
+        <button id="open-trainer" class="primary wide">open trainer &amp; stats</button>
+        <button id="pro-toggle" class="small wide">switch to free view</button>
+      </div>
       <button id="open-player" class="primary wide">open music player</button>
+      <button id="open-terms" class="small wide">terms &amp; privacy</button>
       <p class="snote">mesa nights music · josh's own tracks · play chips only</p>
     </div>
   </div>
@@ -95,6 +114,78 @@
       <div id="genres" class="genres" role="group" aria-label="genre filter"></div>
       <div id="tracklist" class="tracklist" role="list"></div>
       <p id="noresults" class="snote" hidden>no mesa nights songs match</p>
+    </div>
+  </div>
+
+
+  <div id="trainer" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="trainer-title">
+    <div class="sheet trainer-sheet">
+      <div class="mhead"><h2 id="trainer-title">Pro Trainer</h2><button id="trainer-close" class="small">close</button></div>
+      <p class="tagline">Mesa Nights Poker — 3D/VR Poker Strategy Trainer &amp; Table Simulator · Play Chips Only</p>
+      <div class="srow2"><span class="slbl">coach mode</span>
+        <div class="seg" role="group" aria-label="coach mode">
+          <button data-coach="off" class="segb">off</button><button data-coach="learn" class="segb">learn</button><button data-coach="quiz" class="segb">quiz</button>
+        </div>
+      </div>
+      <p class="snote left"><b>learn</b> shows the exact-math best play before you choose · <b>quiz</b> grades you after you choose</p>
+      <div id="tstats" class="tstats">
+        <div class="tstat"><span>accuracy</span><b id="st-acc">—</b></div>
+        <div class="tstat"><span>decisions graded</span><b id="st-graded">0</b></div>
+        <div class="tstat"><span>optimal streak</span><b id="st-streak">0</b></div>
+        <div class="tstat"><span>mistakes</span><b id="st-mistakes">0</b></div>
+        <div class="tstat wide2"><span>ev lost to mistakes</span><b id="st-evlost">$0.00</b></div>
+      </div>
+      <div class="trow">
+        <button id="reset-stats" class="small">reset stats</button>
+        <button id="export-csv" class="small">export hand history (csv)</button>
+      </div>
+      <h3 class="sbpt">recent decisions</h3>
+      <div id="decision-log" class="dlog" aria-live="polite"></div>
+      <div class="sbsec">
+        <div class="sbhead"><span class="slbl">practice presets</span><span class="sbhint">play chips are always free</span></div>
+        <div class="srow2"><span class="slbl">turbo deal</span><button id="turbo-trainer" class="toggle" aria-pressed="false">off</button></div>
+        <div class="srow2"><span class="slbl">starting chips</span>
+          <div class="seg" role="group" aria-label="starting play chips">
+            <button data-bank="1000" class="segb">$1,000</button><button data-bank="2500" class="segb">$2,500</button><button data-bank="5000" class="segb">$5,000</button>
+          </div>
+        </div>
+      </div>
+      <div class="sbsec">
+        <div class="sbhead"><span class="slbl">quest 3 passthrough</span><span id="mr-state" class="sbhint"></span></div>
+        <p class="snote left">mixed reality puts the table, cards and chips in your real room (Quest 3 / 3S color passthrough). open this page in the Quest Browser and press <b>enter MR</b>.</p>
+        <button id="mr-trainer" class="vr wide">enter MR</button>
+      </div>
+      <p class="snote">strategy practice with free play chips · no cash value · nothing is ever sold</p>
+    </div>
+  </div>
+
+  <div id="upgrade" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
+    <div class="sheet upgrade-sheet">
+      <div class="mhead"><h2 id="upgrade-title">Unlock Mesa Nights Poker Pro</h2><button id="upgrade-close" class="small">close</button></div>
+      <p class="tagline">Mesa Nights Poker — 3D/VR Poker Strategy Trainer &amp; Table Simulator · Play Chips Only</p>
+      <ul class="prolist">
+        <li><b>Learn coach</b> — exact-math best play + EV on every hold / pull decision</li>
+        <li><b>Quiz teacher mode</b> — grades every decision, accuracy, streaks, mistake review</li>
+        <li><b>Hand history CSV export</b></li>
+        <li><b>Turbo Deal</b> practice drills</li>
+        <li><b>Quest 3 passthrough mixed reality</b> — the table in your real room</li>
+      </ul>
+      <p id="upgrade-price" class="price">$7.99 one-time · $4.99 launch promo · checkout coming soon</p>
+      <p class="freebadge">Play chips are always 100% free — never sold</p>
+      <button id="preview-pro" class="primary wide">preview pro free</button>
+      <p class="snote">preview unlock for testing · no payment, no checkout</p>
+    </div>
+  </div>
+
+  <div id="terms" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="terms-title">
+    <div class="sheet terms-sheet">
+      <div class="mhead"><h2 id="terms-title">Terms &amp; Privacy</h2><button id="terms-close" class="small">close</button></div>
+      <p><b>Mesa Nights Poker — 3D/VR Poker Strategy Trainer &amp; Table Simulator · Play Chips Only.</b></p>
+      <p>This is a strategy trainer and table simulator for practice and entertainment. It is not a real-money game. The chips are play chips with no cash value: they cannot be bought, sold, exchanged, or cashed out, and there are no prizes.</p>
+      <p>Play chips and reset are 100% free, forever. Pro Trainer is a planned one-time unlock for coaching features only; no checkout is live yet.</p>
+      <p>The Strategy Coach uses exact probability math for this game's paytable. It is for learning and does not promise any outcome.</p>
+      <p><b>Privacy:</b> your bankroll, settings, coach mode and trainer stats are stored only in this browser (localStorage). Nothing is sent to a server. The CSV export downloads straight to your device. Music plays from files on this site.</p>
+      <button id="terms-ok" class="primary wide">close</button>
     </div>
   </div>
 
