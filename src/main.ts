@@ -6,6 +6,7 @@ import { Game, parseCard, money, START_BANKROLL, rankShort, SIDE_BETS, SIDE_BET_
 import { cardAtlas, cardBackTexture, feltTexture, Board, buttonTexture, shadowTexture, desertSlateTexture, horizonTexture, loungeEnvironment, type ButtonStyle } from './textures';
 import { Music, TRACKS, GENRES } from './music';
 import { Sfx } from './audio';
+import { GestureTracker, JOINT_NAMES, synthPose, analyzePose, type Joints, type HandSide, type GestureEvent, type SynthPose } from './handGestures';
 import { evaluateBet1, evaluateBet2, gradeDecision, emptyStats, recordDecision, accuracyPct, historyCsv, money2, cardText, type CoachEval, type CoachMode, type Choice, type DecisionRecord, type SessionStats } from './coach';
 
 const BASE = import.meta.env.BASE_URL;
@@ -2024,7 +2025,7 @@ function panelButton(ctx: CanvasRenderingContext2D, id: string, x: number, y: nu
 function drawPanel(force = false) {
   if (!panelOpen) return;
   const ms = music.state();
-  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proPreview, turbo, tableLevel, startBankroll, game.phase, busy]);
+  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proPreview, turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn]);
   if (!force && sig === panelSig) return;
   panelSig = sig;
   panelRegions = [];
@@ -2080,20 +2081,29 @@ function drawPanel(force = false) {
     });
   } else {
     const locked = !proPreview;
-    const rows: { label: string; y: number }[] = [
-      { label: 'COACH MODE' + (locked ? ' (PRO)' : ''), y: 262 },
-      { label: 'TURBO DEAL' + (locked ? ' (PRO)' : ''), y: 372 },
-      { label: 'TABLE HEIGHT', y: 482 },
-      { label: 'STARTING CHIPS', y: 592 },
-    ];
-    for (const r of rows) { ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 42px Arial, sans-serif'; ctx.fillText(r.label, 50, r.y + 44); }
-    (['off', 'learn', 'quiz'] as CoachMode[]).forEach((m, i) => panelButton(ctx, 'coach:' + m, 440 + i * 266, rows[0].y, 250, 90, m.toUpperCase(), { active: (locked ? 'off' : coachMode) === m, font: 44 }));
-    panelButton(ctx, 'turbo', 440, rows[1].y, 782, 90, turbo && !locked ? 'ON' : 'OFF', { active: turbo && !locked, font: 44 });
-    TABLE_LEVEL_NAMES.forEach((n, i) => panelButton(ctx, 'table:' + i, 440 + i * 266, rows[2].y, 250, 90, n, { active: tableLevel === i, font: 44 }));
-    BANK_PRESETS.forEach((n, i) => panelButton(ctx, 'bank:' + n, 440 + i * 266, rows[3].y, 250, 90, '$' + n.toLocaleString('en-US'), { active: startBankroll === n, font: 44 }));
-    panelButton(ctx, 'reset', 440, 702, 782, 100, 'RESET $' + (startBankroll / 1000) + 'K', { style: 'gold', font: 50, disabled: !canReset() });
-    ctx.textAlign = 'center'; ctx.fillStyle = '#b9c2d4'; ctx.font = '30px Arial, sans-serif';
-    ctx.fillText('play chips only · reset is always free', PANEL_W / 2, 826);
+    // compact layout: coach / turbo / table share the top, then starting chips + reset, hand gestures + cheat sheet
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
+    ctx.fillText('COACH' + (locked ? ' (PRO)' : ''), 50, 262);
+    (['off', 'learn', 'quiz'] as CoachMode[]).forEach((m, i) => panelButton(ctx, 'coach:' + m, 290 + i * 170, 226, 160, 72, m.toUpperCase(), { active: (locked ? 'off' : coachMode) === m, font: 38 }));
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
+    ctx.fillText('TURBO' + (locked ? ' (PRO)' : ''), 830, 262);
+    panelButton(ctx, 'turbo', 990, 226, 246, 72, turbo && !locked ? 'ON' : 'OFF', { active: turbo && !locked, font: 38 });
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
+    ctx.fillText('TABLE HEIGHT', 50, 346);
+    TABLE_LEVEL_NAMES.forEach((n, i) => panelButton(ctx, 'table:' + i, 356 + i * 160, 310, 150, 72, n, { active: tableLevel === i, font: 38 }));
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
+    ctx.fillText('STARTING CHIPS', 50, 430);
+    BANK_PRESETS.forEach((n, i) => panelButton(ctx, 'bank:' + n, 380 + i * 164, 394, 154, 72, '$' + n.toLocaleString('en-US'), { active: startBankroll === n, font: 36 }));
+    panelButton(ctx, 'reset', 880, 394, 356, 72, 'RESET $' + (startBankroll / 1000) + 'K', { style: 'gold', font: 38, disabled: !canReset() });
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
+    ctx.fillText('HAND GESTURES', 50, 514);
+    panelButton(ctx, 'gestures', 380, 478, 350, 72, gesturesOn ? 'ON' : 'OFF', { active: gesturesOn, font: 38 });
+    ctx.strokeStyle = 'rgba(243, 213, 138, 0.35)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(50, 566); ctx.lineTo(PANEL_W - 50, 566); ctx.stroke();
+    ctx.textAlign = 'left'; ctx.fillStyle = '#ffe9c2'; ctx.font = 'bold 36px Arial, sans-serif';
+    GESTURE_CHEAT.forEach((line, i) => ctx.fillText(line, 60, 606 + i * 50));
+    ctx.textAlign = 'center'; ctx.fillStyle = '#b9c2d4'; ctx.font = '28px Arial, sans-serif';
+    ctx.fillText('hold a gesture about half a second · play chips only', PANEL_W / 2, 826);
   }
   panelTex.needsUpdate = true;
 }
@@ -2160,6 +2170,7 @@ function panelAct(id: string) {
   else if (id.startsWith('table:')) setTableLevel(Number(id.slice(6)));
   else if (id.startsWith('bank:')) setStartBankroll(Number(id.slice(5)));
   else if (id === 'reset') resetBankroll();
+  else if (id === 'gestures') setGestures(!gesturesOn);
   refresh();
   drawPanel();
 }
@@ -2239,6 +2250,143 @@ function updateCoachStrip(line: string) {
   const y0 = 110 - ((lines.length - 1) * lh) / 2;
   lines.slice(0, 3).forEach((l, i) => ctx.fillText(l, 640, y0 + i * lh));
   coachStripTex.needsUpdate = true;
+}
+
+
+// ---------- hand gestures (WebXR 25-joint hands) ----------
+// Thumbs up / down during a decision = HOLD BET / PULL BET, OK sign while betting = DEAL,
+// left palm up = toggle the VR Music & Settings panel. Recognizers live in ./handGestures.
+const GESTURE_KEY = 'mnp-hand-gestures-v1';
+let gesturesOn = lsGet(GESTURE_KEY) !== '0';
+const gestureTracker = new GestureTracker();
+gestureTracker.enabled = gesturesOn;
+const handSides: HandSide[] = ['left', 'right']; // updated from the XR input source 'connected' event
+const GESTURE_CHEAT = [
+  'THUMBS UP  (decision):  HOLD BET',
+  'THUMBS DOWN  (decision):  PULL BET',
+  'OK SIGN  (betting):  DEAL',
+  'LEFT PALM UP  (look at wrist):  MENU',
+];
+const GESTURE_TOAST: Record<string, string> = { thumbsUp: 'THUMBS UP  ·  HOLD BET', thumbsDown: 'THUMBS DOWN  ·  PULL BET', ok: 'OK  ·  DEAL', palmUp: 'PALM UP  ·  MENU' };
+const gestureLog: { gesture: string; hand: string; acted: boolean; phase: string; at: number }[] = [];
+
+function setGestures(on: boolean) {
+  gesturesOn = on;
+  gestureTracker.enabled = on;
+  lsSet(GESTURE_KEY, on ? '1' : '0');
+  const b = $('gestures') as HTMLButtonElement | null;
+  if (b) { b.textContent = on ? 'on' : 'off'; b.setAttribute('aria-pressed', String(on)); b.classList.toggle('sel', on); }
+  drawPanel();
+}
+$('gestures').addEventListener('click', () => { sfx.unlock(); setGestures(!gesturesOn); });
+setGestures(gesturesOn); // sync the Settings sheet toggle with the saved choice
+
+// 3D toast near the scoreboard: one plane, one canvas texture (1 draw call), faces the player
+const toastCanvas = document.createElement('canvas');
+toastCanvas.width = 1024; toastCanvas.height = 192;
+const toastTex = new THREE.CanvasTexture(toastCanvas);
+toastTex.colorSpace = THREE.SRGBColorSpace;
+const gestureToast = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.12), new THREE.MeshBasicMaterial({ map: toastTex, transparent: true, depthTest: false }));
+gestureToast.renderOrder = 8;
+gestureToast.visible = false;
+scene.add(gestureToast);
+let toastUntil = 0;
+let toastText = '';
+function showGestureToast(text: string) {
+  toastText = text;
+  const ctx = toastCanvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 1024, 192);
+  ctx.fillStyle = 'rgba(10, 30, 32, 0.94)';
+  ctx.beginPath(); ctx.roundRect(4, 4, 1016, 184, 40); ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = '#f3d58a';
+  ctx.beginPath(); ctx.roundRect(8, 8, 1008, 176, 36); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let size = 76;
+  ctx.font = 'bold ' + size + 'px Arial, sans-serif';
+  while (ctx.measureText(text).width > 940 && size > 40) { size -= 2; ctx.font = 'bold ' + size + 'px Arial, sans-serif'; }
+  ctx.fillText(text, 512, 100);
+  toastTex.needsUpdate = true;
+  toastUntil = performance.now() + 1800;
+  gestureToast.visible = true;
+}
+const toastPos = new THREE.Vector3();
+function updateGestureToast() {
+  if (!gestureToast.visible) return;
+  if (performance.now() > toastUntil) { gestureToast.visible = false; return; }
+  // just under the scoreboard / coach strip, above the dealer side of the table
+  gestureToast.position.set(0, 0.95 - 0.4 * 0.74 - 0.115 * 0.74 - 0.13 - TABLE_DROP, -1.2);
+  camera.getWorldPosition(toastPos);
+  gestureToast.lookAt(toastPos);
+}
+
+function applyGesture(e: GestureEvent) {
+  const phase = game.phase;
+  let acted = false;
+  if (gesturesOn && !busy) {
+    if (e.gesture === 'thumbsUp' && (phase === 'decision1' || phase === 'decision2')) { decide(false); acted = true; }
+    else if (e.gesture === 'thumbsDown' && (phase === 'decision1' || phase === 'decision2')) { decide(true); acted = true; }
+    else if (e.gesture === 'ok' && phase === 'betting' && game.canDeal && !game.needsRebuy) { dealHand(); acted = true; }
+    else if (e.gesture === 'palmUp' && e.hand === 'left') {
+      if (panelOpen) closePanel(); else openPanel('settings');
+      refresh();
+      acted = true;
+    }
+  }
+  if (acted) { sfx.click(); showGestureToast(GESTURE_TOAST[e.gesture]); }
+  gestureLog.push({ gesture: e.gesture, hand: e.hand, acted, phase, at: Math.round(e.at) });
+  if (gestureLog.length > 40) gestureLog.shift();
+}
+
+const jointVec = new THREE.Vector3();
+function readHandJoints(i: number): Joints | null {
+  const hand = renderer.xr.getHand(i) as THREE.XRHandSpace;
+  if (!hand || !hand.joints) return null;
+  const out: Joints = {};
+  for (const n of JOINT_NAMES) {
+    const jt = hand.joints[n];
+    if (!jt || !jt.visible) return null;
+    jt.getWorldPosition(jointVec);
+    out[n] = { x: jointVec.x, y: jointVec.y, z: jointVec.z };
+  }
+  return out;
+}
+function updateHandGestures(now: number) {
+  if (!gesturesOn) return;
+  for (let i = 0; i < 2; i++) {
+    const e = gestureTracker.update(handSides[i], readHandJoints(i), now, game.phase);
+    if (e) applyGesture(e);
+  }
+}
+
+// test hook: feed a synthetic pose (name or 25-joint map) for one hand at time t (ms).
+// pose 'none' = hand not tracked. Returns the gesture event fired on this sample (if any) + what it did.
+function feedGesturePose(side: HandSide, pose: SynthPose | 'none' | Joints, t?: number, opts: { rotZ?: number } = {}) {
+  const now = typeof t === 'number' ? t : performance.now();
+  const joints: Joints | null = pose === 'none' ? null : typeof pose === 'string' ? synthPose(pose as SynthPose, side, opts) : pose;
+  const before = gestureLog.length;
+  const e = gestureTracker.update(side, joints, now, game.phase);
+  if (e) applyGesture(e);
+  return { fired: e ? e.gesture : null, logged: gestureLog.length > before ? gestureLog[gestureLog.length - 1] : null, detected: joints ? analyzePose(joints, side).pose : null, phase: game.phase };
+}
+function gestureDebug() {
+  return {
+    enabled: gesturesOn, tracker: gestureTracker.debug(), log: gestureLog.slice(),
+    toast: { visible: gestureToast.visible, text: toastText },
+    panelOpen, panelTab, phase: game.phase, busy, handSides: [...handSides],
+    settingsToggle: ($('gestures') as HTMLButtonElement | null)?.textContent ?? null,
+  };
+}
+
+// ---------- installable PWA: service worker (HTTPS / localhost only; errors ignored) ----------
+let swState = 'unregistered';
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register(BASE + 'sw.js', { scope: BASE }).then((reg) => {
+      swState = reg.active ? 'active' : reg.installing ? 'installing' : reg.waiting ? 'waiting' : 'registered';
+      reg.addEventListener('updatefound', () => { swState = 'installing'; });
+      navigator.serviceWorker.ready.then(() => { swState = 'active'; }).catch(() => {});
+    }).catch(() => { swState = 'failed'; });
+  });
 }
 
 // ---------- WebXR ----------
@@ -2330,7 +2478,8 @@ for (let i = 0; i < 2; i++) {
   const hline = new THREE.Line(hg, new THREE.LineBasicMaterial({ color: 0x9fe0ff, transparent: true, opacity: 0.7 }));
   hline.scale.z = 2;
   hand.add(hline);
-  hand.addEventListener('selectstart', () => xrSelect(i));
+  hand.addEventListener('selectstart', () => { gestureTracker.notePinchSelect(handSides[i]); xrSelect(i); });
+  hand.addEventListener('connected', (e: any) => { const h = e?.data?.handedness; if (h === 'left' || h === 'right') handSides[i] = h; });
   rig.add(hand);
 }
 
@@ -2446,7 +2595,8 @@ renderer.setAnimationLoop(() => {
   updateChips();
   updateSpotMarkers();
   updateView(dt);
-  if (renderer.xr.isPresenting) updateXrPointers();
+  if (renderer.xr.isPresenting) { updateXrPointers(); updateHandGestures(performance.now()); }
+  updateGestureToast();
   skyUniforms.uTime.value = performance.now() / 1000;
   renderer.render(scene, camera);
 });
@@ -2543,6 +2693,11 @@ loadModels().then(() => {
     },
     mr: (preview?: boolean) => { if (typeof preview === 'boolean') setMrView(preview); return { mrSupported, mrActive, roomVisible: Boolean(desertRoom?.visible) && Boolean(skyMesh?.visible), clearAlpha: renderer.getClearAlpha(), background: scene.background !== null }; },
     vrUi: vrUiState,
+    gestures: gestureDebug,
+    gesturePose: feedGesturePose,
+    gestureReset: () => { gestureTracker.reset(); gestureLog.length = 0; },
+    setGestures,
+    pwa: () => ({ swSupported: 'serviceWorker' in navigator, secure: window.isSecureContext, swState }),
     vrPreview: (on: boolean, mr = false) => { setVrPreview(on, mr); return vrUiState(); },
     trainer: () => ({ proPreview, coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? 'hold' : $('pull').classList.contains('coach-hint') ? 'pull' : null), evalNow: currentCoachEval() }),
     view: () => ({ mode: viewMode, seat, moving: Boolean(camTween), x: curPos.x, y: curPos.y, z: curPos.z, yaw, pitch, zoom, fov,

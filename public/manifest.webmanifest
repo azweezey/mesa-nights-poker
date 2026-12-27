@@ -1,0 +1,17 @@
+{
+  "name": "Mesa Nights Poker",
+  "short_name": "Mesa Poker",
+  "description": "Arizona desert lounge 3D/VR poker strategy trainer for Meta Quest. Play chips only.",
+  "id": "/mesa-nights-poker/",
+  "start_url": "/mesa-nights-poker/",
+  "scope": "/mesa-nights-poker/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1c0f1c",
+  "theme_color": "#1c0f1c",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

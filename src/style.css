@@ -242,3 +242,7 @@ body.mr-preview, body.mr-preview #scene { background: transparent; }
   button.coachbar { font-size: 12px; padding: 4px 8px; }
   button.segb { min-width: 52px; font-size: 13px; }
 }
+
+/* Hand gesture cheat sheet in the Settings sheet */
+ul.gcheat { margin: 6px 0 2px; padding: 0 0 0 18px; color: #e9dcc4; font: 13px/1.5 Arial, sans-serif; }
+ul.gcheat li { padding: 1px 0; }

@@ -32,9 +32,26 @@ Arizona Desert Lounge 3D/VR Poker Strategy Trainer & Table Simulator for the Met
 - `npm install`, `npm run build` (output `dist-local/`, base `/mesa-nights-poker/`)
 - `npm test` rules + payout unit tests; `node scripts/test-coach.mjs` coach / EV unit tests
 - `node scripts/verify.mjs [url]` headless browser checks + proof screenshots in `proof/`
+- `node scripts/test-gestures.mjs` hand gesture recognizer / dwell / cooldown tests
+- `node scripts/verify-gestures.mjs [url]` headless PWA + synthetic hand-gesture checks + proof screenshots
+- `python3 scripts/make-icons.py` redraws the PWA icons
 - Deploy: commit the contents of `dist-local/` to the `gh-pages` branch.
 
+## Install on Meta Quest (PWA)
+The app is an installable Progressive Web App (manifest + service worker, offline cache after the first visit).
+1. Open https://azweezey.github.io/mesa-nights-poker/ in the Meta Quest Browser and let it finish loading once.
+2. Open the browser menu (⋯) and choose **Install** / **Add to Home** if it is offered. The installed app launches standalone from the Quest library with the Mesa Nights poker-chip icon.
+3. If your Quest Browser version has no install option, bookmark the page instead; it still works offline after the first load.
+
+Optional APK: a Trusted Web Activity can be built from the same manifest with Google's Bubblewrap CLI (`bubblewrap init --manifest https://azweezey.github.io/mesa-nights-poker/manifest.webmanifest`, then `bubblewrap build`). That APK would still need developer mode and sideloading from your own computer, and nothing is published to a store without your OK.
+
+## Hand gestures (VR / MR, Quest hand tracking)
+Works alongside controllers and the index + thumb pinch ray, which still clicks 3D buttons and bonus pads (with the 300 ms double-pinch lock). Hold a gesture for about 0.4 s; a short 3D toast by the scoreboard confirms it.
+- **Thumbs up** during a decision: **HOLD BET**
+- **Thumbs down** during a decision: **PULL BET**
+- **OK sign** (thumb + index tips touching, middle / ring / pinky out) while betting: **DEAL**
+- **Left palm up** (look at your wrist / palm): show / hide the VR Music & Settings panel
+- A pinch that already clicked a button never turns into DEAL. Turn gestures off with **Hand Gestures** in Settings (desktop / phone sheet or the VR Settings tab), which also shows the 4-line cheat sheet. On by default.
+
 ## What's next
-- Installable Quest PWA (manifest, app icon, offline cache).
-- WebXR hand gestures (pinch a chip, palm-down Hold Bet, pull-back Pull Bet, thumbs-up Deal).
 - Josh's headset check on Quest 3: VR panel, bonus-bet pads, coach strip, passthrough.

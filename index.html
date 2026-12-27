@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <meta name="theme-color" content="#1c0f1c" />
   <title>Mesa Nights Poker · 3D/VR Poker Strategy Trainer &amp; Table Simulator</title>
-  <link rel="icon" href="data:," />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="stylesheet" href="./src/style.css" />
 </head>
 <body>
@@ -90,6 +94,15 @@
         </div>
         <button id="open-trainer" class="primary wide">open trainer &amp; stats</button>
         <button id="pro-toggle" class="small wide">switch to free view</button>
+      </div>
+      <div class="sbsec gestures">
+        <div class="srow2"><span class="slbl">hand gestures (VR)</span><button id="gestures" class="toggle" aria-pressed="true">on</button></div>
+        <ul class="gcheat" aria-label="hand gesture cheat sheet">
+          <li>thumbs up during a decision: hold bet</li>
+          <li>thumbs down during a decision: pull bet</li>
+          <li>ok sign (thumb + index circle) while betting: deal</li>
+          <li>left palm up, look at your wrist: show / hide the VR menu</li>
+        </ul>
       </div>
       <button id="open-player" class="primary wide">open music player</button>
       <button id="open-terms" class="small wide">terms &amp; privacy</button>
