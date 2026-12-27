@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#1c0f1c" />
   <title>Mesa Nights Poker · Arizona Desert Lounge</title>
   <link rel="icon" href="data:," />
-  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-DsfWDgT4.js"></script>
-  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-C-KQsiKb.css">
+  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-XdREmkH5.js"></script>
+  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-B_prwgB_.css">
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -34,6 +34,7 @@
   <div id="tray" class="hud" aria-live="polite" hidden></div>
 
   <div id="bottom" class="hud">
+    <div id="sidebets" class="row" role="group" aria-label="side bets" hidden></div>
     <div id="hands" class="row" role="group" aria-label="hands played at once">
       <span class="hlbl">hands</span>
       <button data-hands="1" class="hpill">1h</button>
@@ -62,11 +63,16 @@
   <div id="settings" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="sheet settings-sheet">
       <div class="mhead"><h2 id="settings-title">Settings</h2><button id="settings-close" class="small">close</button></div>
+      <button id="reset-settings" class="primary wide resetbtn">reset chips ($1,000)</button>
       <div class="srow2"><span class="slbl">table sfx</span><button id="mute" class="toggle" aria-pressed="true">sfx on</button></div>
       <div class="srow2"><span class="slbl">background music</span><button id="music" class="toggle" aria-pressed="false">play</button></div>
       <div class="mini">
         <span id="track" class="track">♫ Show Me on the Floor</span>
         <button id="music-next" class="pill" aria-label="next track">next »</button>
+      </div>
+      <div class="sbsec">
+        <div class="sbhead"><span class="slbl">active side bets</span><span class="sbhint">tap to turn on / off</span></div>
+        <div id="sidebet-toggles"></div>
       </div>
       <button id="open-player" class="primary wide">open music player</button>
       <p class="snote">mesa nights music · josh's own tracks · play chips only</p>
@@ -109,6 +115,9 @@
         <tr><td>Pair of 10s or Better</td><td>1 : 1</td></tr>
         <tr><td>Anything else</td><td>lose</td></tr>
       </table>
+      <h3 class="sbpt">Side Bets</h3>
+      <div id="paytable-sidebets"></div>
+      <p>Side bets pay the odds plus the side-bet stake back. Per-hand side bets (Desert Trio, Monsoon, Heat Wave) are charged once per hand; Sunset Board and Triple Mesa once per deal.</p>
       <p>Place 3 equal bets. See your 3 cards: pull bet 1 or hold bet. First community card flips: pull bet 2 or hold bet. The $ bet always rides. Then the last card flips and every bet still up pays the odds.</p>
       <button id="paytable-close">close</button>
     </div>
