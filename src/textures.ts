@@ -196,7 +196,7 @@ export const FELT = { x0: -0.9, x1: 0.9, z0: -0.46, z1: 0.46, w: 1800, h: 920 };
 export function feltToCanvas(x: number, z: number): [number, number] {
   return [((x - FELT.x0) / (FELT.x1 - FELT.x0)) * FELT.w, ((z - FELT.z0) / (FELT.z1 - FELT.z0)) * FELT.h];
 }
-export function feltTexture(circles: { x: number; z: number; label: string; caption?: string }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[]): THREE.CanvasTexture {
+export function feltTexture(circles: { x: number; z: number; label: string; caption?: string; captionAbove?: boolean; captionDx?: number }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[]): THREE.CanvasTexture {
   const { c, ctx } = canvas(FELT.w, FELT.h);
   // deep turquoise / agave-teal felt: brighter agave center fading to deep desert teal at the rail
   const fg = ctx.createRadialGradient(FELT.w / 2, FELT.h * 0.55, 80, FELT.w / 2, FELT.h * 0.55, FELT.w * 0.62);
@@ -295,7 +295,7 @@ export function feltTexture(circles: { x: number; z: number; label: string; capt
   }
   const labels = ['BET 1', 'BET 2', 'BET $'];
   circles.forEach((b, i) => {
-    const [x, y] = feltToCanvas(b.x, b.z + 0.078);
+    const [x, y] = feltToCanvas(b.x + (b.captionDx ?? 0), b.z + (b.captionAbove ? -0.076 : 0.078));
     ctx.fillStyle = gold;
     ctx.font = 'bold 24px Arial, sans-serif';
     ctx.fillText(b.caption ?? labels[i % 3], x, y);

@@ -61,7 +61,7 @@ check('non-object config -> default active', B.sanitizeTableConfig(null).active 
 const ready = M.readyModes();
 check('no allowedModes -> all ready modes', B.allowedReadyModes(ready).length === ready.length);
 check('allowedModes [desert-3card] -> only desert-3card', JSON.stringify(B.allowedReadyModes(ready, ['desert-3card']).map((m) => m.id)) === '["desert-3card"]');
-check('allowedModes drops unknown/unready ids', JSON.stringify(B.allowedReadyModes(ready, ['hold-pull', 'desert-holdem', 'nope']).map((m) => m.id)) === '["hold-pull"]');
+check('allowedModes drops unknown/unready ids', JSON.stringify(B.allowedReadyModes(ready, ['hold-pull', 'desert-5stud', 'nope']).map((m) => m.id)) === '["hold-pull"]');
 check('allowedModes with no ready match -> ignored', B.allowedReadyModes(ready, ['jacks-or-better']).length === ready.length);
 
 // ---------- fetch fallback ----------
@@ -145,7 +145,7 @@ if (fs.existsSync(workerLic)) {
 
 // service worker version + bypass
 const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
-check('sw VERSION mnp-v8', sw.includes("const VERSION = 'mnp-v8'"));
+check('sw VERSION mnp-v9', sw.includes("const VERSION = 'mnp-v9'"));
 check('sw bypasses /tables/ and config.json', sw.includes("includes('/tables/')") && sw.includes("endsWith('config.json')"));
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

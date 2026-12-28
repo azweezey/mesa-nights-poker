@@ -6,9 +6,9 @@ Arizona Desert Lounge 3D/VR Poker Strategy Trainer & Table Simulator for the Met
 
 
 ## Game modes
-Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair).
+Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair, or the Desert Hold'em ante, blind and Mesa Trips).
 
-Ready now: **Hold & Pull**, **Desert 3-Card**. The mode list is set up so Desert Hold'em, Desert 5-Card Stud, and Jacks or Better can be added next.
+Ready now: **Hold & Pull**, **Desert 3-Card**, **Desert Hold'em**. The mode list is set up so Desert 5-Card Stud and Jacks or Better can be added next.
 
 ### Desert 3-Card
 Ante / Play poker against the dealer, one hand.
@@ -24,6 +24,23 @@ Ante / Play poker against the dealer, one hand.
 - **Cactus Pair**, paid when you play: Straight Flush 40:1, Three of a Kind 30:1, Straight 6:1, Flush 3:1, Pair 1:1.
 - 3-card ranking: Straight Flush, Three of a Kind, Straight, Flush, Pair, High Card. A-2-3 is a straight, and a straight beats a flush.
 - Pro Trainer coach uses exact EV over every dealer hand (Q-6-4 or better plays). Learn shows PLAY / FOLD, Quiz grades the choice. In VR, thumbs up = PLAY and thumbs down = FOLD.
+
+### Desert Hold'em
+Heads-up Hold'em against the dealer, one hand.
+- Post equal **Ante** and **Blind** bets (the chosen chip each). Optional **Mesa Trips** side bet (same size) is the pill above the chips, or the **TRIPS** button in VR. The deal also keeps enough chips for a 4× Play bet.
+- You get 2 cards face up at center-front, the dealer gets 2 face down across the table, and 5 community cards lie face down in a row between them.
+- **Preflop:** BET 4×, BET 3× or CHECK. A bet reveals everything and goes to showdown. CHECK reveals the flop.
+- **Flop:** BET 2× or CHECK. BET 2× reveals the turn and river and goes to showdown. CHECK reveals the turn and river.
+- **River:** BET 1× or FOLD. FOLD forfeits the Ante and Blind. Mesa Trips still pays if your best 5-card hand is Three of a Kind or better, even on a fold.
+- Showdown, best 5 of 7 cards. The dealer qualifies with a Pair or better.
+  - You beat the dealer: Play 1:1, Ante 1:1, Blind per the Blind paytable (pushes with Three of a Kind or less).
+  - Tie: Ante, Blind and Play push.
+  - Dealer beats you: Ante, Blind and Play lose.
+  - Dealer does not qualify (no pair): the Ante pushes whatever happens; Play and Blind still settle against the dealer.
+- **Blind paytable** (when you win): Royal Flush 500:1, Straight Flush 50:1, Four of a Kind 10:1, Full House 3:1, Flush 3:2, Straight 1:1.
+- **Mesa Trips**: Royal Flush 50:1, Straight Flush 40:1, Four of a Kind 30:1, Full House 8:1, Flush 6:1, Straight 5:1, Three of a Kind 3:1.
+- A-2-3-4-5 is the lowest straight.
+- Coach: preflop uses the standard 4×-or-check chart (any Ace, K-2s+, K-5o+, Q-6s+, Q-8o+, J-8s+, J-10o, pairs 33+; 3× is never the best play). Flop bets 2× with Two Pair or better, a hidden pair of 3s+, or 4 to a flush with a hole card of 10+. River compares the exact EV of BET 1× against FOLD over all 990 unseen dealer hands. Learn shows the best play and highlights its button, Quiz grades each street. In VR, thumbs up = the main bet (4× / 2× / 1×), thumbs down = CHECK (or FOLD on the river), OK = DEAL, left palm up = menu.
 
 ## Pro Trainer features
 - **Exact-EV Strategy Coach** with two modes: **Learn** (shows the best Hold / Pull play and its EV before you decide) and **Quiz** (grades your decision after you make it).
@@ -56,6 +73,8 @@ Ante / Play poker against the dealer, one hand.
 - `node scripts/test-gestures.mjs` hand gesture recognizer / dwell / cooldown tests
 - `node scripts/test-desert3card.mjs` Desert 3-Card rules + exact-EV coach tests
 - `node scripts/verify-desert3card.mjs [url]` headless Game Mode + Desert 3-Card checks + proof screenshots
+- `node scripts/test-desertholdem.mjs` Desert Hold'em evaluator, rules, settlement + coach tests
+- `node scripts/verify-desertholdem.mjs [url] [--shots]` headless Desert Hold'em checks (desktop, phone, VR preview) + proof screenshots
 - `node scripts/verify-gestures.mjs [url]` headless PWA + synthetic hand-gesture checks + proof screenshots
 - `python3 scripts/make-icons.py` redraws the PWA icons
 - Deploy: commit the contents of `dist-local/` to the `gh-pages` branch.
@@ -82,6 +101,6 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 ## Table branding + Pro license hooks (app side)
 - Branded tables: `?table=<slug>` or `/t/<slug>` loads `https://poker.mesanights.vip/tables/<slug>/config.json` (override with `VITE_API_BASE`), `cache: 'no-store'`, 3 s timeout. No slug, offline, timeout or 404 = default Mesa Nights Poker table, so offline PWA play is unchanged.
 - Config fields used: `feltColor` (#rrggbb) and `feltLogoUrl` (https) are painted into the existing felt canvas, `cardBackUrl` (https) into the shared card-back texture (0 extra draw calls), `brandName` on the felt title, `ctaLabel` + `ctaUrl` (https) as a small HUD link badge, `allowedModes` limits the Game Mode switcher (Settings + VR Settings), `active: false` shows "Table Paused — Contact Host" and blocks play.
-- Service worker `mnp-v8` never caches `/tables/` or `config.json`.
+- Service worker `mnp-v9` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.

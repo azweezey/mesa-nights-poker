@@ -252,3 +252,9 @@ ul.gcheat li { padding: 1px 0; }
 .modepick button { flex: 1 1 140px; min-height: 44px; font-size: 15px; }
 .modepick button.sel { background: #f0c860; color: #1a1206; border-color: #fff; }
 .sbsec.gamemode { margin: 4px 0 10px; }
+
+/* Desert Hold'em: three preflop decision buttons must fit a phone row */
+@media (max-width: 600px) {
+  #actions:has(#bet3:not([hidden])) { gap: 6px; width: 100%; }
+  #actions:has(#bet3:not([hidden])) button { flex: 1 1 0; min-width: 0; width: auto; padding-left: 2px; padding-right: 2px; font-size: 13px; letter-spacing: 0; white-space: nowrap; }
+}
