@@ -12,6 +12,8 @@ import { evaluateDesert3Card, type D3CoachEval } from './modes/desert3CardCoach'
 import { DesertHoldemGame, evaluateBest } from './modes/desertHoldem';
 import { evaluateDesertHoldem, hChoiceLabel, type HCoachEval, type HChoice, type HStreet } from './modes/desertHoldemCoach';
 import { GAME_MODE_KEY, modeInfo, parseGameMode, readyModes, type GameModeId } from './modes/gameModes';
+import { Desert5StudGame, evaluate5 } from './modes/desert5Stud';
+import { evaluateDesert5Stud, sChoiceLabel, type SCoachEval, type SChoice } from './modes/desert5StudCoach';
 import { loadTableConfig, loadBrandImage, allowedReadyModes, DEFAULT_API_BASE, type TableConfig } from './branding';
 import { resolveLicense, licenseEnforced } from './license';
 import { evaluateBet1, evaluateBet2, gradeDecision, emptyStats, recordDecision, accuracyPct, historyCsv, money2, cardText, type CoachEval, type CoachMode, type Choice, type DecisionRecord, type SessionStats } from './coach';
@@ -588,10 +590,12 @@ let feltCount = 0;
 function drawFeltMarks(n: number) {
   if (isD3()) n = 100; // desert 3-card felt layout (ante / play / cactus circles + dealer slots)
   if (isDH()) n = 101; // desert hold'em felt layout (ante / blind / play / trips circles + 9 card slots)
+  if (isDS()) n = 102; // desert 5-card stud felt layout (ante / raise / bonus circles + 10 card slots)
   if (feltCount === n) return;
   feltCount = n;
   if (n === 100) { drawDesertFelt(); return; }
   if (n === 101) { drawHoldemFelt(); return; }
+  if (n === 102) { drawStudFelt(); return; }
   const circles: { x: number; z: number; label: string }[] = [];
   const slots: { x: number; z: number; w: number; h: number }[] = [];
   for (const L of spotLayouts(n)) {
@@ -729,6 +733,7 @@ function updateDesertChips() {
 }
 
 function updateChips() {
+  if (isDS()) { updateStudChips(); return; }
   if (isDH()) { updateHoldemChips(); return; }
   if (isD3()) { updateDesertChips(); return; }
   const m = new THREE.Matrix4();
@@ -815,7 +820,7 @@ for (const spot of SPOTS) {
 }
 
 function updateSpotMarkers() {
-  if (isD3()) { for (const spot of SPOTS) { highlightRings[spot].visible = false; badges[spot].visible = false; } return; }
+  if (isD3() || isDS()) { for (const spot of SPOTS) { highlightRings[spot].visible = false; badges[spot].visible = false; } return; }
   const deciding = (game.phase === 'decision1' || game.phase === 'decision2') && !busy;
   const show = game.phase === 'showdown' && !busy;
   for (const spot of SPOTS) {
@@ -912,6 +917,8 @@ const dh = new DesertHoldemGame();
 let gameMode: GameModeId = 'hold-pull';
 const isD3 = () => gameMode === 'desert-3card';
 const isDH = () => gameMode === 'desert-holdem';
+const ds = new Desert5StudGame();
+const isDS = () => gameMode === 'desert-5stud';
 try {
   const saved = Number(localStorage.getItem(SAVE_KEY));
   if (Number.isFinite(saved) && saved >= 0 && localStorage.getItem(SAVE_KEY) !== null) game.bankroll = saved;
@@ -955,6 +962,7 @@ function save() { try { localStorage.setItem(SAVE_KEY, String(game.bankroll)); }
 function clearTable() {
   dealerViews.forEach((c) => { c.root.visible = false; c.lift = 0; });
   clearHoldemViews();
+  clearStudViews();
   for (const spot of SPOTS) {
     hole[spot].forEach((c) => { c.root.visible = false; c.lift = 0; });
     for (let i = 0; i < 3; i++) chipTarget[spot][i] = 0;
@@ -972,6 +980,7 @@ function commPose(i: number) {
 }
 
 function dealHand() {
+  if (isDS()) { dealStud(); return; }
   if (isDH()) { dealHoldem(); return; }
   if (isD3()) { dealDesert(); return; }
   if (busy) return;
@@ -1035,6 +1044,7 @@ const DECISION_LOCK_MS = 300;
 let decisionLockUntil = 0;
 let decisionLocks = 0;
 function decide(pull: boolean) {
+  if (isDS()) { decideStud(pull); return; }
   if (isDH()) { decideHoldem(pull ? 'pass' : 'primary'); return; }
   if (isD3()) { decideDesert(pull); return; }
   if (busy || (game.phase !== 'decision1' && game.phase !== 'decision2')) return;
@@ -1085,6 +1095,7 @@ function showResult() {
 }
 
 function nextHand() {
+  if (isDS()) { nextStud(); return; }
   if (isDH()) { nextHoldem(); return; }
   if (isD3()) { nextDesert(); return; }
   if (busy || game.phase !== 'showdown') return;
@@ -1096,6 +1107,7 @@ function nextHand() {
 }
 
 function rebuy() {
+  if (isDS()) { ds.rebuy(startBankroll); game.bankroll = ds.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
   if (isDH()) { dh.rebuy(startBankroll); game.bankroll = dh.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
   if (isD3()) { d3.rebuy(startBankroll); game.bankroll = d3.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
   game.rebuy();
@@ -1110,6 +1122,15 @@ function rebuy() {
 function canReset(): boolean { return !busy; }
 function resetBankroll() {
   if (!canReset()) return;
+  if (isDS()) {
+    ds.bankroll = startBankroll;
+    ds.resetRound();
+    game.bankroll = ds.bankroll;
+    clearTable();
+    save();
+    refresh();
+    return;
+  }
   if (isDH()) {
     dh.bankroll = startBankroll;
     dh.resetRound();
@@ -1168,6 +1189,7 @@ function setTableLevel(n: number) {
   for (const c of communityViews) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
   for (const c of dealerViews) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
   for (const c of dhBoardViews) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
+  for (const c of dsExtraViews) if (c.root.visible) c.root.position.y = FELT_Y + 0.002 + CARD_LIFT + c.lift;
   FOCUS.y = 0.8 - CAM_DROP;
   TABLE_LOOK.y = 0.85 - CAM_DROP;
   if (!renderer.xr.isPresenting && !vrPreview) placeCamera();
@@ -1176,6 +1198,7 @@ function setTableLevel(n: number) {
 }
 
 function setUnit(u: number) {
+  if (isDS()) { if (!busy && ds.setUnit(u)) { game.unit = ds.unit; sfx.chip(); refresh(); } return; }
   if (isDH()) { if (!busy && dh.setUnit(u)) { game.unit = dh.unit; sfx.chip(); refresh(); } return; }
   if (isD3()) { if (!busy && d3.setUnit(u)) { game.unit = d3.unit; sfx.chip(); refresh(); } return; }
   if (busy) return;
@@ -1183,7 +1206,7 @@ function setUnit(u: number) {
 }
 
 function setHands(n: number) {
-  if (isD3() || isDH()) return;
+  if (isD3() || isDH() || isDS()) return;
   if (busy) return;
   if (game.setHandCount(n)) { sfx.chip(); drawFeltMarks(game.handCount); refresh(); }
 }
@@ -1211,7 +1234,7 @@ function act(a: Action) {
     case 'reset': resetBankroll(); break;
     case 'vrSettings': if (panelOpen && panelTab === 'settings') closePanel(); else openPanel('settings'); refresh(); break;
     case 'bet3': if (isDH()) decideHoldem('bet3'); break;
-    case 'vrSideBets': if (isDH()) { toggleTrips(); break; } if (isD3()) { toggleCactus(); break; } if (panelOpen && panelTab === 'side') closePanel(); else openPanel('side'); refresh(); break;
+    case 'vrSideBets': if (isDS()) { toggleBonus(); break; } if (isDH()) { toggleTrips(); break; } if (isD3()) { toggleCactus(); break; } if (panelOpen && panelTab === 'side') closePanel(); else openPanel('side'); refresh(); break;
     case 'vrCoach': cycleCoach(); break;
     default:
       if (a.startsWith('side:')) {
@@ -1333,7 +1356,12 @@ function toggleCactus() {
 // refund chips still in play, then put the current mode back in its betting phase
 function abandonCurrentRound(): number {
   let refund = 0;
-  if (isDH()) {
+  if (isDS()) {
+    refund = ds.abandonRefund();
+    ds.bankroll += refund;
+    ds.resetRound();
+    game.bankroll = ds.bankroll;
+  } else if (isDH()) {
     refund = dh.abandonRefund();
     dh.bankroll += refund;
     dh.resetRound();
@@ -1372,12 +1400,18 @@ function setGameMode(next: GameModeId, announce = true) {
   const refund = abandonCurrentRound();
   if (gameMode === 'desert-3card') game.bankroll = d3.bankroll;
   if (gameMode === 'desert-holdem') game.bankroll = dh.bankroll;
-  const prevUnit = gameMode === 'desert-3card' ? d3.unit : gameMode === 'desert-holdem' ? dh.unit : game.unit;
+  if (gameMode === 'desert-5stud') game.bankroll = ds.bankroll;
+  const prevUnit = gameMode === 'desert-3card' ? d3.unit : gameMode === 'desert-holdem' ? dh.unit : gameMode === 'desert-5stud' ? ds.unit : game.unit;
   gameMode = next;
   if (isD3()) {
     d3.bankroll = game.bankroll;
     d3.unit = game.unit;
     d3.resetRound();
+  } else if (isDS()) {
+    ds.bankroll = game.bankroll;
+    ds.unit = prevUnit;
+    game.unit = prevUnit;
+    ds.resetRound();
   } else if (isDH()) {
     dh.bankroll = game.bankroll;
     dh.unit = prevUnit;
@@ -1400,11 +1434,13 @@ function setGameMode(next: GameModeId, announce = true) {
   save();
   if (announce) sfx.click();
   if (refund > 0) {
-    if (isDH()) dh.message = "switched to Desert Hold'em · " + money(refund) + ' in-play chips returned';
+    if (isDS()) ds.message = 'switched to Desert 5-Card Stud · ' + money(refund) + ' in-play chips returned';
+    else if (isDH()) dh.message = "switched to Desert Hold'em · " + money(refund) + ' in-play chips returned';
     else if (isD3()) d3.message = 'switched to Desert 3-Card · ' + money(refund) + ' in-play chips returned';
     else game.message = 'switched to Hold & Pull · ' + money(refund) + ' in-play chips returned';
   }
   dhGrade = null;
+  dsGrade = null;
   refresh();
   renderModePickers();
   renderPaytableForMode();
@@ -1447,8 +1483,54 @@ function renderPaytableForMode() {
   if (!sheet) return;
   let extra = document.getElementById('paytable-d3');
   let extraH = document.getElementById('paytable-dh');
-  const holdBits = [...sheet.children].filter((el) => el.id !== 'paytable-d3' && el.id !== 'paytable-dh' && el.id !== 'paytable-close') as HTMLElement[];
+  let extraS = document.getElementById('paytable-ds');
+  const holdBits = [...sheet.children].filter((el) => el.id !== 'paytable-d3' && el.id !== 'paytable-dh' && el.id !== 'paytable-ds' && el.id !== 'paytable-close') as HTMLElement[];
   if (extraH) extraH.hidden = true;
+  if (extraS) extraS.hidden = true;
+  if (isDS()) {
+    for (const el of holdBits) el.hidden = true;
+    if (extra) extra.hidden = true;
+    if (!extraS) {
+      extraS = document.createElement('div');
+      extraS.id = 'paytable-ds';
+      sheet.insertBefore(extraS, $('paytable-close'));
+    }
+    extraS.hidden = false;
+    extraS.innerHTML = '<h2>Desert 5-Card Stud</h2>'
+      + '<p>Classic 5-card stud against the dealer. Post an Ante, plus the optional Saguaro Bonus side bet. You get 5 cards face up; the dealer gets 5 cards, 4 face down and 1 face up. Then RAISE 2× (post a Raise of twice the Ante) or FOLD.</p>'
+      + '<table>'
+      + '<tr><td>Raise 2×</td><td>Dealer\'s 4 hidden cards flip · showdown</td></tr>'
+      + '<tr><td>Fold</td><td>Ante loses · Saguaro Bonus still pays on a Flush or better</td></tr>'
+      + '<tr><td>You beat a qualifying dealer</td><td>Ante 1:1 · Raise per paytable</td></tr>'
+      + '<tr><td>Tie</td><td>Ante &amp; Raise push</td></tr>'
+      + '<tr><td>Qualifying dealer beats you</td><td>Ante &amp; Raise lose</td></tr>'
+      + '<tr><td>Dealer does not qualify (worse than Ace-King high)</td><td>Ante 1:1 · Raise push</td></tr>'
+      + '<tr><td>Dealer qualifies</td><td>Ace-King high or better</td></tr>'
+      + '</table>'
+      + '<h3 class="sbpt">Raise paytable (when you beat a qualifying dealer)</h3>'
+      + '<table>'
+      + '<tr><td>Royal Flush</td><td>100 : 1</td></tr>'
+      + '<tr><td>Straight Flush</td><td>50 : 1</td></tr>'
+      + '<tr><td>Four of a Kind</td><td>20 : 1</td></tr>'
+      + '<tr><td>Full House</td><td>7 : 1</td></tr>'
+      + '<tr><td>Flush</td><td>5 : 1</td></tr>'
+      + '<tr><td>Straight</td><td>4 : 1</td></tr>'
+      + '<tr><td>Three of a Kind</td><td>3 : 1</td></tr>'
+      + '<tr><td>Two Pair</td><td>2 : 1</td></tr>'
+      + '<tr><td>One Pair or High Card</td><td>1 : 1</td></tr>'
+      + '</table>'
+      + '<h3 class="sbpt">Saguaro Bonus</h3>'
+      + '<p>Optional side bet on your 5 cards. Pays on a Flush or better, win or lose, and even if you fold.</p>'
+      + '<table>'
+      + '<tr><td>Royal Flush</td><td>500 : 1</td></tr>'
+      + '<tr><td>Straight Flush</td><td>100 : 1</td></tr>'
+      + '<tr><td>Four of a Kind</td><td>50 : 1</td></tr>'
+      + '<tr><td>Full House</td><td>25 : 1</td></tr>'
+      + '<tr><td>Flush</td><td>10 : 1</td></tr>'
+      + '</table>'
+      + '<p>Standard 5-card ranking. A-2-3-4-5 is the lowest straight.</p>';
+    return;
+  }
   if (isDH()) {
     for (const el of holdBits) el.hidden = true;
     if (extra) extra.hidden = true;
@@ -2353,7 +2435,361 @@ const DH_BOARD_ROWS: [string, string][] = [
   ['Mesa Trips: Four of a Kind', '30 : 1'],
 ];
 
+// ---------- Desert 5-Card Stud table ----------
+// Player's 5 cards face up at center-front; dealer's 5 across the table, leftmost 4 face down, 5th (rightmost) face up.
+const dsExtraViews = [new CardView(), new CardView(), new CardView(), new CardView()];
+const DS_PLAYER = [-0.2, -0.1, 0, 0.1, 0.2].map((x) => ({ x, z: 0.15 }));
+const DS_DEALER = [-0.2, -0.1, 0, 0.1, 0.2].map((x) => ({ x, z: -0.15 }));
+const DS_CIRCLES = [
+  { x: -0.2, z: 0.345, label: 'A', caption: 'ANTE', captionAbove: true, captionDx: -0.03 },
+  { x: 0, z: 0.345, label: 'R', caption: 'RAISE', captionAbove: true, captionDx: 0 },
+  { x: 0.2, z: 0.345, label: 'S', caption: 'BONUS', captionAbove: true, captionDx: 0.03 },
+];
+const dsPlayerView = (i: number) => (i < 3 ? hole.center[i] : dsExtraViews[i - 3]);
+const dsDealerView = (i: number) => (i < 3 ? dealerViews[i] : dsExtraViews[i - 1]);
+
+function drawStudFelt() {
+  const slots: { x: number; z: number; w: number; h: number }[] = [];
+  for (const p of [...DS_PLAYER, ...DS_DEALER]) slots.push({ x: p.x, z: p.z, w: CARD_W + 0.008, h: CARD_H + 0.012 });
+  const mat = feltMarks.material as THREE.MeshBasicMaterial;
+  mat.map?.dispose();
+  mat.map = feltTexture(DS_CIRCLES, slots);
+  mat.needsUpdate = true;
+}
+
+function clearStudViews() {
+  for (const c of dsExtraViews) { c.root.visible = false; c.lift = 0; }
+}
+
+function updateStudChips() {
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const sc = new THREE.Vector3(1, 1, 1);
+  const pos = new THREE.Vector3();
+  const col = new THREE.Color();
+  let n = 0;
+  const perStack = ds.unit === 5 ? 2 : ds.unit === 25 ? 3 : 4;
+  const live = ds.phase !== 'betting';
+  const settled = ds.phase === 'showdown';
+  const flags = [
+    live && ds.ante > 0 && !(settled && ds.folded),
+    settled && !ds.folded && ds.raise > 0,
+    live && ds.bonus > 0,
+  ];
+  const amounts = [ds.ante || ds.unit, ds.raise, ds.bonus || ds.unit];
+  for (let i = 0; i < 9; i++) chipLabels[i].visible = false;
+  for (let i = 0; i < 3; i++) {
+    if (!flags[i]) continue;
+    const pt = DS_CIRCLES[i];
+    for (let k = 0; k < perStack; k++) {
+      const y = FELT_Y + 0.0018 + k * 0.0036;
+      m.compose(pos.set(pt.x, y, pt.z), q, sc);
+      chipMesh.setMatrixAt(n, m);
+      chipMesh.setColorAt(n, col.setHex(CHIP_COLORS[ds.unit] ?? 0x1f8f4e));
+      m.compose(pos.set(pt.x, y + 0.0006, pt.z), q, sc);
+      chipStripe.setMatrixAt(n, m);
+      n++;
+    }
+    const lbl = chipLabels[i];
+    lbl.visible = true;
+    lbl.scale.set(0.06, 0.03, 1);
+    lbl.position.set(pt.x, FELT_Y + 0.03 + perStack * 0.0036, pt.z + 0.062);
+    setLabel(lbl, money(amounts[i]));
+  }
+  chipMesh.count = n; chipStripe.count = n;
+  chipMesh.instanceMatrix.needsUpdate = true; chipStripe.instanceMatrix.needsUpdate = true;
+  if (chipMesh.instanceColor) chipMesh.instanceColor.needsUpdate = true;
+}
+
+function dealStud() {
+  if (busy) return;
+  if (ds.phase === 'showdown') ds.nextHand();
+  if (!ds.deal()) { refresh(); return; }
+  game.bankroll = ds.bankroll;
+  sfx.chip();
+  busy = true;
+  lastGrade = null;
+  dsGrade = null;
+  save();
+  clearTable();
+  drawFeltMarks(game.handCount);
+  ds.player.forEach((card, i) => flyCard(dsPlayerView(i), card, { ...DS_PLAYER[i], rot: 0, scale: 1 }, true, i * 0.09));
+  ds.dealer.forEach((card, i) => flyCard(dsDealerView(i), card, { ...DS_DEALER[i], rot: 0, scale: 1 }, i === 4, (5 + i) * 0.09));
+  tween(0.01, () => {}, 10 * 0.09 + 0.75, () => { busy = false; refresh(); });
+  refresh();
+}
+
+function finishStudReveal() {
+  busy = false;
+  if (ds.phase === 'showdown') {
+    const net = ds.roundNet;
+    if (net > 0) sfx.win((ds.result?.raiseOdds ?? 0) >= 7 || (ds.result?.bonusOdds ?? 0) >= 50);
+    else if (!ds.folded && net < 0) sfx.lose();
+  }
+  refresh();
+}
+
+// pull = FOLD, ride = RAISE 2x
+function decideStud(fold: boolean) {
+  if (busy || !ds.deciding) return;
+  if (performance.now() < decisionLockUntil) { decisionLocks++; return; }
+  if (!fold && !ds.canRaise) { refresh(); return; }
+  gradeStudDecision(fold ? 'fold' : 'raise');
+  const ok = fold ? ds.fold() : ds.raiseBet();
+  if (!ok) return;
+  game.bankroll = ds.bankroll;
+  if (fold) sfx.pull(); else sfx.chip();
+  save();
+  refresh();
+  if (fold) { finishStudReveal(); return; }
+  flipViews([0, 1, 2, 3].map(dsDealerView), finishStudReveal);
+}
+
+function nextStud() {
+  if (busy || ds.phase !== 'showdown') return;
+  ds.nextHand();
+  clearTable();
+  sfx.click();
+  refresh();
+}
+
+function toggleBonus() {
+  if (!isDS() || busy) return;
+  if (ds.toggleBonus()) { sfx.chip(); refresh(); }
+}
+
+// ---------- Desert 5-Card Stud coach (Learn / Quiz), shares the Pro Trainer stats ----------
+let dsGrade: DecisionRecord | null = null;
+let dsCoachCache: { sig: string; ev: SCoachEval } | null = null;
+function currentDSCoachEval(): SCoachEval | null {
+  if (!isDS() || !ds.deciding || busy || ds.player.length !== 5 || !ds.dealerUp) return null;
+  const sig = ds.player.map(cardText).join('') + '|' + cardText(ds.dealerUp);
+  if (dsCoachCache && dsCoachCache.sig === sig) return dsCoachCache.ev;
+  const ev = evaluateDesert5Stud(ds.player, ds.dealerUp);
+  dsCoachCache = { sig, ev };
+  return ev;
+}
+function gradeStudDecision(choice: SChoice) {
+  if (!coachOn() || coachMode !== 'quiz') return;
+  const ev = currentDSCoachEval();
+  if (!ev) return;
+  const ok = choice === ev.optimal;
+  const lost = ok ? 0 : 1; // chart strategy: count a mistake as 1 ante
+  const shown = ds.player.map(cardText).join(' ') + (ds.dealerUp ? ' vs ' + cardText(ds.dealerUp) : '');
+  dsGrade = {
+    t: new Date().toISOString(), spot: 'center', bet: 1, cards: shown,
+    choice: choice as unknown as Choice, optimal: ev.optimal as unknown as Choice, tie: false, grade: ok ? 'optimal' : 'mistake',
+    evLostUnits: lost, evLostDollars: lost * ds.ante, holdEV: 0, unit: ds.ante,
+    reason: 'Desert 5-Card Stud · ' + ev.reason,
+  };
+  lastGrade = dsGrade;
+  recordDecision(stats, dsGrade);
+  saveStats();
+}
+const sLabel = (c: string) => sChoiceLabel(c as SChoice);
+function dsLearnText(ev: SCoachEval): string { return 'Coach: ' + sLabel(ev.optimal) + ' · ' + ev.reason; }
+function dsGradeText(g: DecisionRecord): string {
+  if (g.grade === 'optimal') return '✓ Optimal · ' + sLabel(g.choice);
+  return '✗ Mistake · optimal was ' + sLabel(g.optimal);
+}
+
+function updateDSCoachHud() {
+  const bar = $('coach') as HTMLButtonElement;
+  const pullBtn = $('pull'), rideBtn = $('ride'), bet3Btn = $('bet3');
+  pullBtn.classList.remove('coach-hint');
+  rideBtn.classList.remove('coach-hint');
+  bet3Btn.classList.remove('coach-hint');
+  const deciding = ds.deciding && !busy;
+  let text = '', cls = '';
+  if (coachOn() && coachMode === 'learn' && deciding) {
+    const ev = currentDSCoachEval();
+    if (ev) {
+      text = dsLearnText(ev);
+      $(ev.optimal === 'raise' ? 'ride' : 'pull').classList.add('coach-hint');
+    }
+  } else if (coachOn() && coachMode === 'quiz') {
+    if (dsGrade && (deciding || ds.phase === 'showdown' || busy)) { text = dsGradeText(dsGrade); cls = 'quiz ' + (dsGrade.grade === 'optimal' ? 'good' : 'bad'); }
+    else if (deciding) { text = 'Quiz: choose your play, the grade shows after you choose'; cls = 'quiz'; }
+  }
+  bar.hidden = !text;
+  if (bar.textContent !== text) bar.textContent = text;
+  bar.className = 'coachbar' + (cls ? ' ' + cls : '');
+  bar.dataset.coach = coachMode;
+}
+
+function dsCoachBoardLine(): string {
+  if (!coachOn() || !inVr()) return '';
+  const deciding = ds.deciding && !busy;
+  if (coachMode === 'learn' && deciding) { const ev = currentDSCoachEval(); return ev ? dsLearnText(ev).toUpperCase() : ''; }
+  if (coachMode === 'quiz') {
+    if (dsGrade && (deciding || ds.phase === 'showdown')) return ('QUIZ ' + dsGradeText(dsGrade)).toUpperCase();
+    if (deciding) return 'QUIZ: CHOOSE YOUR PLAY, GRADE SHOWS AFTER YOU CHOOSE';
+  }
+  return '';
+}
+
+function updateStudTray() {
+  const tray = $('tray');
+  const p = ds.phase;
+  const showIt = !busy && ds.player.length === 5 && p !== 'betting';
+  tray.hidden = !showIt;
+  if (!showIt) { traySig = ''; positionTray(); return; }
+  const done = p === 'showdown';
+  const dealerUp = done && !ds.folded;
+  const dealer = ds.dealer.map((c, i) => pcHtml(dealerUp || i === 4 ? rankKey(c) : null)).join('');
+  const you = ds.player.map((c) => pcHtml(rankKey(c))).join('');
+  const youName = ds.player.length === 5 ? evaluate5(ds.player).name.toUpperCase() : '';
+  const html = '<div class="traybox dh show">'
+    + '<div class="srow comm"><span class="sname">DEALER</span><div class="grp">' + dealer + '</div></div>'
+    + '<div class="srow"><span class="sname">YOU</span><div class="grp">' + you + '</div>'
+    + '<span class="badge ' + (done && ds.result && ds.roundNet > 0 ? 'win' : done ? 'lose' : '') + '">' + (done && ds.folded ? 'Folded' : youName) + '</span>'
+    + '</div></div>';
+  const sig = 'ds' + p + html;
+  if (sig !== traySig) { traySig = sig; tray.innerHTML = html; }
+  tray.classList.toggle('show', true);
+  positionTray();
+}
+
+let bonusPillSig = '';
+function updateBonusPill(showBetting: boolean) {
+  const box = $('sidebets');
+  box.hidden = !showBetting;
+  if (!showBetting) { bonusPillSig = ''; tripsPillSig = ''; cactusPillSig = ''; sidePillSig = ''; box.innerHTML = ''; return; }
+  const sig = 'saguaro:' + (ds.bonusOn ? 1 : 0) + ':' + ds.unit + ':' + (busy ? 1 : 0);
+  if (sig === bonusPillSig) return;
+  bonusPillSig = sig;
+  tripsPillSig = ''; cactusPillSig = ''; sidePillSig = '';
+  box.innerHTML = '';
+  const b = document.createElement('button');
+  b.className = 'sbpill' + (ds.bonusOn ? ' on' : '');
+  b.dataset.side = 'saguaroBonus';
+  b.disabled = busy;
+  b.setAttribute('aria-label', 'Saguaro Bonus side bet ' + (ds.bonusOn ? money(ds.unit) : 'off'));
+  b.innerHTML = '<span class="sn"></span><span class="sv"></span>';
+  b.querySelector('.sn')!.textContent = 'Saguaro Bonus';
+  b.querySelector('.sv')!.textContent = ds.bonusOn ? money(ds.unit) : 'off';
+  b.addEventListener('click', () => { sfx.unlock(); toggleBonus(); });
+  box.appendChild(b);
+}
+
+const DS_BOARD_ROWS: [string, string][] = [
+  ['Raise: Royal Flush', '100 : 1'],
+  ['Raise: Straight Flush', '50 : 1'],
+  ['Raise: Four of a Kind', '20 : 1'],
+  ['Raise: Full House', '7 : 1'],
+  ['Raise: Flush', '5 : 1'],
+  ['Raise: Straight', '4 : 1'],
+  ['Dealer qualifies', 'Ace-King high'],
+  ['Saguaro: Royal Flush', '500 : 1'],
+  ['Saguaro: Straight Flush', '100 : 1'],
+  ['Saguaro: Flush', '10 : 1'],
+];
+
+function refreshStud() {
+  const p = ds.phase;
+  const betting = p === 'betting';
+  const deciding = p === 'decision';
+  const show = p === 'showdown';
+  const rebuyNeeded = ds.needsRebuy;
+  const vr = inVr();
+  game.bankroll = ds.bankroll;
+
+  $('bankroll').textContent = money(ds.bankroll);
+  $('stake').textContent = money(betting ? 0 : ds.folded ? ds.ante + ds.bonus : ds.inPlay);
+  updateBonusPill(betting && !rebuyNeeded);
+  let status = ds.message;
+  if (busy && deciding) status = 'dealing…';
+  if (busy && show && !ds.folded) status = 'dealer cards flip…';
+  $('status').textContent = status;
+
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#chips .chip')) {
+    const u = Number(b.dataset.unit);
+    b.classList.toggle('sel', u === ds.unit);
+    b.disabled = !betting || busy;
+  }
+  const dealBtn = $('deal') as HTMLButtonElement;
+  dealBtn.hidden = !betting || rebuyNeeded;
+  dealBtn.textContent = 'deal ' + money(ds.postedCost);
+  dealBtn.disabled = busy || !ds.canDeal;
+  const pullBtn = $('pull') as HTMLButtonElement, rideBtn = $('ride') as HTMLButtonElement, bet3Btn = $('bet3') as HTMLButtonElement;
+  pullBtn.hidden = !deciding; rideBtn.hidden = !deciding;
+  bet3Btn.hidden = true; hideBet3Button();
+  pullBtn.disabled = busy; rideBtn.disabled = busy || !ds.canRaise;
+  pullBtn.textContent = 'fold';
+  rideBtn.textContent = 'raise 2× ' + money(ds.ante * 2);
+  const nextBtn = $('next') as HTMLButtonElement, rebuyBtn = $('rebuy') as HTMLButtonElement;
+  nextBtn.hidden = !show || rebuyNeeded || busy;
+  rebuyBtn.hidden = !(rebuyNeeded && !busy);
+  ($('mute') as HTMLButtonElement).textContent = sfx.muted ? 'sfx off' : 'sfx on';
+  ($('reset-settings') as HTMLButtonElement).disabled = !canReset();
+  const startTxt = money(startBankroll);
+  if (($('reset') as HTMLButtonElement).textContent !== 'reset ' + startTxt) {
+    $('reset').textContent = 'reset ' + startTxt;
+    $('reset-settings').textContent = 'reset chips (' + startTxt + ')';
+    $('rebuy').textContent = 'rebuy ' + startTxt;
+  }
+  ($('reset') as HTMLButtonElement).disabled = !canReset();
+  updateMusicHud();
+  ($('hands') as HTMLElement).hidden = true;
+
+  for (const b of buttons) {
+    switch (b.action) {
+      case 'unit5': case 'unit25': case 'unit100': {
+        const u = Number(b.action.slice(4));
+        refreshButton(b, '$' + u, true, betting && !busy, u === ds.unit);
+        break;
+      }
+      case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
+      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
+      case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
+      case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
+      case 'reset': refreshButton(b, 'RESET ' + (startBankroll >= 1000 ? '$' + startBankroll / 1000 + 'K' : money(startBankroll)), renderer.xr.isPresenting, canReset()); break;
+      case 'hands1': case 'hands2': case 'hands3': refreshButton(b, b.action.slice(5) + 'H', false); break;
+      case 'deal': refreshButton(b, 'DEAL ' + money(ds.postedCost), betting && !rebuyNeeded, ds.canDeal); break;
+      case 'pull': refreshButton(b, 'FOLD', deciding, !busy); break;
+      case 'ride': refreshButton(b, 'RAISE 2× ' + money(ds.ante * 2), deciding, !busy && ds.canRaise); break;
+      case 'bet3': refreshButton(b, b.label, false); break;
+      case 'next': refreshButton(b, 'NEXT HAND', show && !rebuyNeeded && !busy); break;
+      case 'rebuy': refreshButton(b, 'REBUY ' + money(startBankroll), rebuyNeeded && !busy); break;
+      case 'vrSettings': refreshButton(b, 'SETTINGS', vr, true, panelOpen && panelTab === 'settings'); break;
+      case 'vrSideBets': refreshButton(b, 'BONUS', vr, betting && !busy, ds.bonusOn); break;
+      case 'vrCoach': refreshButton(b, 'COACH ' + (proUnlocked() ? coachMode.toUpperCase() : 'OFF'), vr, true, coachOn()); break;
+      default:
+        if (String(b.action).startsWith('side:')) refreshButton(b, b.label, false);
+    }
+  }
+  for (const id of SIDE_BET_IDS) refreshSidePad(sidePads.get(id)!, id, false);
+  if (panelOpen && !vr) closePanel();
+  panelMesh.visible = panelOpen && vr;
+  drawPanel();
+
+  let head = 'DESERT 5-CARD STUD · POST ANTE, THEN DEAL';
+  let detail = 'ante ' + money(ds.unit) + (ds.bonusOn ? '  ·  saguaro bonus ' + money(ds.unit) : '') + '  ·  bankroll ' + money(ds.bankroll);
+  let highlight: string | null = null;
+  if (deciding && !busy) {
+    head = 'RAISE 2× OR FOLD';
+    detail = evaluate5(ds.player).name + '  ·  dealer shows ' + (ds.dealerUp ? rankKey(ds.dealerUp) : '') + '  ·  ante ' + money(ds.ante) + (ds.bonus ? '  ·  saguaro ' + money(ds.bonus) : '');
+  }
+  if (show && !busy && ds.result) {
+    head = ds.result.text.toUpperCase();
+    highlight = ds.folded ? null : ds.result.playerHand.name;
+    const net = ds.roundNet;
+    detail = 'net ' + (net >= 0 ? '+' : '−') + money(Math.abs(net)) + '  ·  bankroll ' + money(ds.bankroll);
+  }
+  if (rebuyNeeded && betting) { head = 'OUT OF CHIPS'; detail = 'press rebuy'; }
+  else if (betting && !ds.canDeal) { head = 'NOT ENOUGH CHIPS FOR ANTE + 2× RAISE'; detail = 'lower the chip or reset chips'; }
+  board.draw(head, detail, highlight, 'DESERT 5-CARD STUD  ·  5 CARDS VS DEALER', DS_BOARD_ROWS);
+  updateCoachStrip(dsCoachBoardLine());
+  updateDSCoachHud();
+  banner.hidden = true;
+  updateStudTray();
+  renderModePickers();
+}
+
+
 function refresh() {
+  if (isDS()) { refreshStud(); return; }
   if (isDH()) { refreshHoldem(); return; }
   if (isD3()) { refreshDesert(); ($('bet3') as HTMLButtonElement).hidden = true; hideBet3Button(); return; }
   ($('bet3') as HTMLButtonElement).hidden = true; hideBet3Button();
@@ -3079,7 +3515,7 @@ function panelButton(ctx: CanvasRenderingContext2D, id: string, x: number, y: nu
 function drawPanel(force = false) {
   if (!panelOpen) return;
   const ms = music.state();
-  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn]);
+  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn, ds.phase, ds.bonusOn]);
   if (!force && sig === panelSig) return;
   panelSig = sig;
   panelRegions = [];
@@ -3141,9 +3577,15 @@ function drawPanel(force = false) {
     {
       const modes = switchableModes();
       const x0 = 250, avail = PANEL_W - 44 - x0, gap = 20;
-      const w = Math.min(470, (avail - gap * (modes.length - 1)) / modes.length);
-      const step = modes.length > 2 ? w + gap : 490;
-      modes.forEach((m, i) => panelButton(ctx, 'mode:' + m.id, x0 + i * step, 222, modes.length > 2 ? w : 470, 58, m.short, { active: gameMode === m.id, font: modes.length > 2 ? 30 : 34, disabled: busy }));
+      if (modes.length >= 4) {
+        // 2 clean rows of 2 (full names, no clipping) between the tabs (end 212) and the coach row (start 282)
+        const w2 = (avail - gap) / 2;
+        modes.forEach((m, i) => panelButton(ctx, 'mode:' + m.id, x0 + (i % 2) * (w2 + gap), 214 + Math.floor(i / 2) * 34, w2, 31, m.name.toUpperCase(), { active: gameMode === m.id, font: 24, disabled: busy }));
+      } else {
+        const w = Math.min(470, (avail - gap * (modes.length - 1)) / modes.length);
+        const step = modes.length > 2 ? w + gap : 490;
+        modes.forEach((m, i) => panelButton(ctx, 'mode:' + m.id, x0 + i * step, 222, modes.length > 2 ? w : 470, 58, m.short, { active: gameMode === m.id, font: modes.length > 2 ? 30 : 34, disabled: busy }));
+      }
     }
     // compact layout: coach / turbo / table share the top, then starting chips + reset, hand gestures + cheat sheet
     ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
@@ -3385,6 +3827,7 @@ function updateGestureToast() {
 }
 
 function gesturePhase(): 'betting' | 'decision1' | 'decision2' | 'showdown' {
+  if (isDS()) return ds.deciding ? 'decision1' : ds.phase === 'showdown' ? 'showdown' : 'betting';
   if (isDH()) return dh.deciding ? 'decision1' : dh.phase === 'showdown' ? 'showdown' : 'betting';
   if (!isD3()) return game.phase;
   if (d3.phase === 'decision') return 'decision1';
@@ -3392,6 +3835,12 @@ function gesturePhase(): 'betting' | 'decision1' | 'decision2' | 'showdown' {
 }
 
 function gestureCheatLines(): string[] {
+  if (isDS()) return [
+    'THUMBS UP  (decision):  RAISE 2×',
+    'THUMBS DOWN  (decision):  FOLD',
+    'OK SIGN  (betting):  DEAL',
+    'LEFT PALM UP  (look at wrist):  MENU',
+  ];
   if (isDH()) return [
     'THUMBS UP  (decision):  BET 4× / 2× / 1×',
     'THUMBS DOWN  (decision):  CHECK / FOLD',
@@ -3407,6 +3856,11 @@ function gestureCheatLines(): string[] {
   ];
 }
 function gestureToastText(g: string): string {
+  if (isDS()) {
+    if (g === 'thumbsUp') return 'THUMBS UP  ·  RAISE 2×';
+    if (g === 'thumbsDown') return 'THUMBS DOWN  ·  FOLD';
+    return GESTURE_TOAST[g];
+  }
   if (isDH()) {
     if (g === 'thumbsUp') return 'THUMBS UP  ·  ' + holdemButtonsFor(dhPhaseBeforeGesture).ride;
     if (g === 'thumbsDown') return 'THUMBS DOWN  ·  ' + (dhPhaseBeforeGesture === 'river' ? 'FOLD' : 'CHECK');
@@ -3425,7 +3879,7 @@ function applyGesture(e: GestureEvent) {
   if (gesturesOn && !busy) {
     if (e.gesture === 'thumbsUp' && (phase === 'decision1' || phase === 'decision2')) { decide(false); acted = true; }
     else if (e.gesture === 'thumbsDown' && (phase === 'decision1' || phase === 'decision2')) { decide(true); acted = true; }
-    else if (e.gesture === 'ok' && phase === 'betting' && (isDH() ? dh.canDeal && !dh.needsRebuy : isD3() ? d3.canDeal && !d3.needsRebuy : game.canDeal && !game.needsRebuy)) { dealHand(); acted = true; }
+    else if (e.gesture === 'ok' && phase === 'betting' && (isDS() ? ds.canDeal && !ds.needsRebuy : isDH() ? dh.canDeal && !dh.needsRebuy : isD3() ? d3.canDeal && !d3.needsRebuy : game.canDeal && !game.needsRebuy)) { dealHand(); acted = true; }
     else if (e.gesture === 'palmUp' && e.hand === 'left') {
       if (panelOpen) closePanel(); else openPanel('settings');
       refresh();
@@ -3885,13 +4339,14 @@ loadModels().then(() => {
   tableConfigPromise.then((cfg) => applyTableConfig(cfg)).catch(() => { brandingReady = true; });
   if (isD3()) { d3.bankroll = game.bankroll; d3.unit = game.unit; d3.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
   if (isDH()) { dh.bankroll = game.bankroll; dh.unit = game.unit; dh.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
+  if (isDS()) { ds.bankroll = game.bankroll; ds.unit = game.unit; ds.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
   renderModePickers();
   renderPaytableForMode();
   refresh();
   $('loading').hidden = true;
   const api = {
-    state: () => ({ ...(isDH() ? dh.snapshot() : isD3() ? d3.snapshot() : game.snapshot()), gameMode, busy, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, models: { ...modelsLoaded }, muted: sfx.muted, music: music.state(), sideDefaults: { ...DEFAULT_SIDE_ACTIVE }, chipsVisible: chipMesh.count }),
-    rig: (cardsN: string[]) => { if (isDH()) dh.rigged = cardsN.map(parseCard); else if (isD3()) d3.rigged = cardsN.map(parseCard); else game.rigged = cardsN.map(parseCard); },
+    state: () => ({ ...(isDS() ? ds.snapshot() : isDH() ? dh.snapshot() : isD3() ? d3.snapshot() : game.snapshot()), gameMode, busy, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, models: { ...modelsLoaded }, muted: sfx.muted, music: music.state(), sideDefaults: { ...DEFAULT_SIDE_ACTIVE }, chipsVisible: chipMesh.count }),
+    rig: (cardsN: string[]) => { if (isDS()) ds.rigged = cardsN.map(parseCard); else if (isDH()) dh.rigged = cardsN.map(parseCard); else if (isD3()) d3.rigged = cardsN.map(parseCard); else game.rigged = cardsN.map(parseCard); },
     setMode: (m: string) => { setGameMode(parseGameMode(m)); return gameMode; },
     act,
     reset: resetBankroll,
@@ -3920,6 +4375,7 @@ loadModels().then(() => {
       for (const spot of SPOTS) hole[spot].forEach((c, i) => add(c, spot + i));
       communityViews.forEach((c, i) => add(c, 'comm' + i));
       dealerViews.forEach((c, i) => add(c, 'dealer' + i));
+      dsExtraViews.forEach((c, i) => add(c, 'dsExtra' + i));
       void table;
       return { feltY: FELT_Y, tableLevel, tableLevelName: TABLE_LEVEL_NAMES[tableLevel], rigZ: rig.position.z, cardPitchDeg: THREE.MathUtils.radToDeg(CARD_PITCH), felt: bounds('felt'), rail: bounds('rail'), column: bounds('column'), foot: bounds('foot'), base: bounds('base'), cards, vw: innerWidth, vh: innerHeight };
     },
@@ -3933,7 +4389,7 @@ loadModels().then(() => {
     vrPreview: (on: boolean, mr = false) => { setVrPreview(on, mr); return vrUiState(); },
     branding: () => ({ ready: brandingReady, paused: tablePaused, slug: tableConfig.slug ?? null, config: { ...tableConfig }, modes: switchableModes().map((m) => m.id), cta: (document.getElementById('brand-cta') as HTMLAnchorElement | null)?.textContent ?? null }),
     license: () => ({ enforced: LICENSE_ENFORCED, licensed: licensedPro, proUnlocked: proUnlocked(), metaBuild: IS_META_BUILD }),
-    trainer: () => ({ proPreview: proUnlocked(), coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? (isDH() ? 'bet' : isD3() ? 'play' : 'hold') : $('bet3').classList.contains('coach-hint') ? 'bet3' : $('pull').classList.contains('coach-hint') ? (isDH() ? 'pass' : isD3() ? 'fold' : 'pull') : null), evalNow: isDH() ? currentDHCoachEval() : isD3() ? currentD3CoachEval() : currentCoachEval() }),
+    trainer: () => ({ proPreview: proUnlocked(), coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? (isDS() ? 'raise' : isDH() ? 'bet' : isD3() ? 'play' : 'hold') : $('bet3').classList.contains('coach-hint') ? 'bet3' : $('pull').classList.contains('coach-hint') ? (isDS() ? 'fold' : isDH() ? 'pass' : isD3() ? 'fold' : 'pull') : null), evalNow: isDS() ? currentDSCoachEval() : isDH() ? currentDHCoachEval() : isD3() ? currentD3CoachEval() : currentCoachEval() }),
     view: () => ({ mode: viewMode, seat, moving: Boolean(camTween), x: curPos.x, y: curPos.y, z: curPos.z, yaw, pitch, zoom, fov,
       stickVisible: !($('stick') as HTMLElement).hidden, viewbarVisible: getComputedStyle($('viewbar')).display !== 'none' }),
   };
