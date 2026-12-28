@@ -3,13 +3,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Game, parseCard, money, START_BANKROLL, rankShort, SIDE_BETS, SIDE_BET_IDS, DEFAULT_SIDE_ACTIVE, sideBetInfo, type Card } from './rules';
-import { cardAtlas, cardBackTexture, feltTexture, Board, buttonTexture, shadowTexture, desertSlateTexture, horizonTexture, loungeEnvironment, type ButtonStyle } from './textures';
+import { cardAtlas, cardBackTexture, feltTexture, setFeltBrand, applyCardBackBrand, Board, buttonTexture, shadowTexture, desertSlateTexture, horizonTexture, loungeEnvironment, type ButtonStyle } from './textures';
 import { Music, TRACKS, GENRES } from './music';
 import { Sfx } from './audio';
 import { GestureTracker, JOINT_NAMES, synthPose, analyzePose, type Joints, type HandSide, type GestureEvent, type SynthPose } from './handGestures';
 import { Desert3CardGame, evaluate3 } from './modes/desert3Card';
 import { evaluateDesert3Card, type D3CoachEval } from './modes/desert3CardCoach';
 import { GAME_MODE_KEY, modeInfo, parseGameMode, readyModes, type GameModeId } from './modes/gameModes';
+import { loadTableConfig, loadBrandImage, allowedReadyModes, DEFAULT_API_BASE, type TableConfig } from './branding';
+import { resolveLicense, licenseEnforced } from './license';
 import { evaluateBet1, evaluateBet2, gradeDecision, emptyStats, recordDecision, accuracyPct, historyCsv, money2, cardText, type CoachEval, type CoachMode, type Choice, type DecisionRecord, type SessionStats } from './coach';
 
 const BASE = import.meta.env.BASE_URL;
@@ -1163,6 +1165,7 @@ function setHands(n: number) {
 }
 
 function act(a: Action) {
+  if (tablePaused) return;
   sfx.unlock();
   switch (a) {
     case 'deal': dealHand(); break;
@@ -1333,6 +1336,7 @@ function abandonCurrentRound(): number {
 
 function setGameMode(next: GameModeId, announce = true) {
   if (!modeInfo(next).ready) return;
+  if (!switchableModes().some((m) => m.id === next)) return;
   if (busy) return;
   if (next === gameMode) { refresh(); return; }
   const refund = abandonCurrentRound();
@@ -1374,7 +1378,7 @@ function renderModePickers() {
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.innerHTML = '';
-  for (const m of readyModes()) {
+  for (const m of switchableModes()) {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.mode = m.id;
@@ -1470,7 +1474,10 @@ const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
     if (st && typeof st.graded === 'number' && Array.isArray(st.log)) stats = { ...emptyStats(), ...st };
   } catch { /* ignore */ }
 }
-const coachOn = () => proPreview && coachMode !== 'off';
+const LICENSE_ENFORCED = licenseEnforced();
+let licensedPro = false;
+const proUnlocked = () => (LICENSE_ENFORCED ? licensedPro : proPreview);
+const coachOn = () => proUnlocked() && coachMode !== 'off';
 function saveStats() { lsSet(STATS_KEY, JSON.stringify(stats)); }
 
 // cards the deciding hand can see besides its own: the other hands' face-up cards
@@ -1724,7 +1731,7 @@ function refreshDesert() {
       case 'rebuy': refreshButton(b, 'REBUY ' + money(startBankroll), rebuyNeeded && !busy); break;
       case 'vrSettings': refreshButton(b, 'SETTINGS', vr, true, panelOpen && panelTab === 'settings'); break;
       case 'vrSideBets': refreshButton(b, 'CACTUS', vr, betting && !busy, d3.cactusOn); break;
-      case 'vrCoach': refreshButton(b, 'COACH ' + (proPreview ? coachMode.toUpperCase() : 'OFF'), vr, true, coachOn()); break;
+      case 'vrCoach': refreshButton(b, 'COACH ' + (proUnlocked() ? coachMode.toUpperCase() : 'OFF'), vr, true, coachOn()); break;
       default:
         if (String(b.action).startsWith('side:')) refreshButton(b, b.label, false);
     }
@@ -1913,7 +1920,7 @@ function refresh() {
       case 'rebuy': refreshButton(b, 'REBUY ' + money(startBankroll), rebuyNeeded && !busy); break;
       case 'vrSettings': refreshButton(b, 'SETTINGS', vr, true, panelOpen && panelTab === 'settings'); break;
       case 'vrSideBets': refreshButton(b, 'SIDE BETS', vr, true, panelOpen && panelTab === 'side'); break;
-      case 'vrCoach': refreshButton(b, 'COACH ' + (proPreview ? coachMode.toUpperCase() : 'OFF'), vr, true, coachOn()); break;
+      case 'vrCoach': refreshButton(b, 'COACH ' + (proUnlocked() ? coachMode.toUpperCase() : 'OFF'), vr, true, coachOn()); break;
     }
   }
   {
@@ -2307,7 +2314,7 @@ renderSideBetPaytable();
 // ---------- Pro Trainer sheets: Settings section, Trainer & Stats, upgrade card, Terms & Privacy ----------
 let sheetReturn: 'settings' | null = null;
 function requirePro(feature: ProFeature): boolean {
-  if (proPreview) return true;
+  if (proUnlocked()) return true;
   void feature;
   $('upgrade').hidden = false;
   return false;
@@ -2354,7 +2361,7 @@ function closeTrainer() {
 }
 
 function refreshTrainerUi() {
-  const locked = !proPreview;
+  const locked = !proUnlocked();
   $('pro-status').textContent = locked ? 'free view' : 'pro preview active';
   $('pro-status').classList.toggle('free', locked);
   $('pro-toggle').textContent = locked ? 'preview pro (test unlock)' : 'switch to free view';
@@ -2417,7 +2424,7 @@ function exportCsv() {
 
 for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-coach]')) b.addEventListener('click', () => { sfx.unlock(); setCoachMode(b.dataset.coach as CoachMode); });
 for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-bank]')) b.addEventListener('click', () => { sfx.unlock(); setStartBankroll(Number(b.dataset.bank)); });
-for (const id of ['turbo', 'turbo-trainer']) $(id).addEventListener('click', () => { sfx.unlock(); setTurbo(!(turbo && proPreview)); });
+for (const id of ['turbo', 'turbo-trainer']) $(id).addEventListener('click', () => { sfx.unlock(); setTurbo(!(turbo && proUnlocked())); });
 $('pro-toggle').addEventListener('click', () => { sfx.unlock(); setProPreview(!proPreview); });
 $('open-trainer').addEventListener('click', () => { sfx.unlock(); openTrainer(); });
 $('coach').addEventListener('click', () => { sfx.unlock(); openTrainer(); });
@@ -2427,7 +2434,7 @@ $('reset-stats').addEventListener('click', () => { stats = emptyStats(); lastGra
 $('export-csv').addEventListener('click', exportCsv);
 $('upgrade-close').addEventListener('click', () => { $('upgrade').hidden = true; });
 $('upgrade').addEventListener('click', (e) => { if (e.target === $('upgrade')) $('upgrade').hidden = true; });
-$('preview-pro').addEventListener('click', () => { setProPreview(true); $('upgrade').hidden = true; });
+$('preview-pro').addEventListener('click', () => { if (LICENSE_ENFORCED) return; setProPreview(true); $('upgrade').hidden = true; });
 $('open-terms').addEventListener('click', () => { $('terms').hidden = false; });
 $('terms-close').addEventListener('click', () => { $('terms').hidden = true; });
 $('terms-ok').addEventListener('click', () => { $('terms').hidden = true; });
@@ -2555,7 +2562,7 @@ function panelButton(ctx: CanvasRenderingContext2D, id: string, x: number, y: nu
 function drawPanel(force = false) {
   if (!panelOpen) return;
   const ms = music.state();
-  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proPreview, turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn]);
+  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn]);
   if (!force && sig === panelSig) return;
   panelSig = sig;
   panelRegions = [];
@@ -2610,11 +2617,11 @@ function drawPanel(force = false) {
       panelButton(ctx, 'side:' + info.id, 880, y + 8, 356, 96, on ? 'ON' : 'OFF', { active: on, font: 52 });
     });
   } else {
-    const locked = !proPreview;
+    const locked = !proUnlocked();
     // game mode row at the top of the VR Settings tab
     ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 32px Arial, sans-serif';
     ctx.fillText('GAME MODE', 50, 246);
-    readyModes().forEach((m, i) => panelButton(ctx, 'mode:' + m.id, 250 + i * 490, 222, 470, 58, m.short, { active: gameMode === m.id, font: 34, disabled: busy }));
+    switchableModes().forEach((m, i) => panelButton(ctx, 'mode:' + m.id, 250 + i * 490, 222, 470, 58, m.short, { active: gameMode === m.id, font: 34, disabled: busy }));
     // compact layout: coach / turbo / table share the top, then starting chips + reset, hand gestures + cheat sheet
     ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
     ctx.fillText('COACH' + (locked ? ' (PRO)' : ''), 50, 318);
@@ -2699,8 +2706,8 @@ function panelAct(id: string) {
     sfx.click();
   } else if (id.startsWith('coach:')) {
     const m = id.slice(6) as CoachMode;
-    if (m === 'off' || proPreview) setCoachMode(m);
-  } else if (id === 'turbo') { if (proPreview) setTurbo(!turbo); }
+    if (m === 'off' || proUnlocked()) setCoachMode(m);
+  } else if (id === 'turbo') { if (proUnlocked()) setTurbo(!turbo); }
   else if (id.startsWith('table:')) setTableLevel(Number(id.slice(6)));
   else if (id.startsWith('bank:')) setStartBankroll(Number(id.slice(5)));
   else if (id === 'reset') resetBankroll();
@@ -2712,7 +2719,7 @@ function panelAct(id: string) {
 
 function cycleCoach() {
   const order: CoachMode[] = ['off', 'learn', 'quiz'];
-  if (!proPreview) { coachMode = 'off'; refresh(); return; }
+  if (!proUnlocked()) { coachMode = 'off'; refresh(); return; }
   setCoachMode(order[(order.indexOf(coachMode) + 1) % order.length]);
 }
 
@@ -2876,6 +2883,7 @@ function gestureToastText(g: string): string {
   return GESTURE_TOAST[g];
 }
 function applyGesture(e: GestureEvent) {
+  if (tablePaused) return;
   const phase = gesturePhase();
   let acted = false;
   if (gesturesOn && !busy) {
@@ -3210,10 +3218,135 @@ function vrUiState() {
   };
 }
 
+
+// ---------- Table branding (?table=<slug> or /t/<slug>) + Pro license (?license=<jwt>) ----------
+const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || DEFAULT_API_BASE).replace(/\/+$/, '');
+const IS_META_BUILD = import.meta.env.VITE_BUILD_TARGET === 'meta';
+let tableConfig: TableConfig = { active: true, tier: 'default' };
+let tablePaused = false;
+let brandingReady = false;
+const switchableModes = () => allowedReadyModes(readyModes(), tableConfig.allowedModes);
+
+function showBrandBadge(cfg: TableConfig) {
+  let a = document.getElementById('brand-cta') as HTMLAnchorElement | null;
+  if (!cfg.ctaLabel || !cfg.ctaUrl) { if (a) a.remove(); return; }
+  if (!a) {
+    a = document.createElement('a');
+    a.id = 'brand-cta';
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.cssText = 'position:fixed;right:10px;bottom:150px;z-index:7;max-width:46vw;padding:5px 11px;border-radius:999px;background:rgba(20,10,20,0.72);border:1px solid rgba(240,204,128,0.55);color:#f3d58a;font:600 13px Arial,sans-serif;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    document.body.appendChild(a);
+  }
+  a.textContent = cfg.ctaLabel;
+  a.href = cfg.ctaUrl;
+}
+
+function showPausedOverlay(cfg: TableConfig) {
+  let o = document.getElementById('table-paused');
+  if (!o) {
+    o = document.createElement('div');
+    o.id = 'table-paused';
+    o.setAttribute('role', 'alertdialog');
+    o.style.cssText = 'position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#1c0f1c;color:#f6ecd8;font-family:Arial,sans-serif;text-align:center;padding:24px;';
+    const h = document.createElement('h1');
+    h.id = 'table-paused-title';
+    h.style.cssText = 'margin:0;font-size:30px;color:#f3d58a;';
+    h.textContent = 'Table Paused — Contact Host';
+    const b = document.createElement('p');
+    b.id = 'table-paused-brand';
+    b.style.cssText = 'margin:0;font-size:18px;';
+    o.append(h, b);
+    document.body.appendChild(o);
+  }
+  const brand = document.getElementById('table-paused-brand')!;
+  brand.textContent = cfg.brandName ?? '';
+  brand.hidden = !cfg.brandName;
+}
+
+function redrawFelt() {
+  feltCount = -1;
+  drawFeltMarks(game.handCount);
+}
+
+async function applyTableConfig(cfg: TableConfig) {
+  tableConfig = cfg;
+  brandingReady = true;
+  if (cfg.active === false) {
+    tablePaused = true;
+    showPausedOverlay(cfg);
+    return;
+  }
+  const customTitle = cfg.brandName && cfg.brandName !== 'Mesa Nights Poker' ? cfg.brandName : undefined;
+  if (cfg.feltColor || customTitle) {
+    setFeltBrand({ color: cfg.feltColor, title: customTitle });
+    redrawFelt();
+  }
+  if (cfg.feltLogoUrl) {
+    const img = await loadBrandImage(cfg.feltLogoUrl);
+    if (img) { setFeltBrand({ color: cfg.feltColor, title: customTitle, logo: img }); redrawFelt(); }
+  }
+  if (cfg.cardBackUrl) {
+    const img = await loadBrandImage(cfg.cardBackUrl);
+    if (img) applyCardBackBrand(backTex, img);
+  }
+  showBrandBadge(cfg);
+  if (cfg.brandName && customTitle) document.title = cfg.brandName + ' · 3D/VR Poker Strategy Trainer & Table Simulator';
+  const modes = switchableModes();
+  if (!modes.some((m) => m.id === gameMode)) {
+    const next = modes[0].id;
+    if (busy) { gameMode = next; lsSet(GAME_MODE_KEY, gameMode); }
+    else setGameMode(next, false);
+  }
+  const picker = $('mode-picker');
+  if (picker) delete picker.dataset.sig;
+  renderModePickers();
+  refresh();
+}
+
+// license + upgrade card
+function setupUpgradeCard() {
+  if (!LICENSE_ENFORCED) return; // local testing keeps the free preview toggle
+  const btn = $('preview-pro') as HTMLButtonElement;
+  const note = btn.nextElementSibling as HTMLElement | null;
+  const toggle = $('pro-toggle');
+  toggle.hidden = true;
+  if (licensedPro) {
+    btn.textContent = 'pro unlocked';
+    btn.disabled = true;
+    if (note) note.textContent = 'pro license active on this device';
+    return;
+  }
+  if (IS_META_BUILD) {
+    btn.textContent = 'unlock pro';
+    if (note) note.textContent = 'unlock with your Meta Horizon Store account';
+    btn.onclick = async () => {
+      const getDgs = (window as any).getDigitalGoodsService;
+      if (typeof getDgs !== 'function') { if (note) note.textContent = 'purchases are available in the Horizon Store app version'; return; }
+      try {
+        const service = await getDgs('https://meta.com/billing');
+        const purchases = service ? await service.listPurchases() : [];
+        void purchases;
+        if (note) note.textContent = 'finish the purchase in the Horizon Store, then reopen your pro license link';
+      } catch { if (note) note.textContent = 'could not reach the store right now'; }
+    };
+  } else {
+    btn.textContent = 'unlock pro';
+    if (note) note.textContent = 'one-time unlock · opens secure checkout';
+    btn.onclick = () => { window.location.href = API_BASE + '/api/checkout/pro'; };
+  }
+}
+
+const tableConfigPromise = loadTableConfig(location, API_BASE);
+const licensePromise = resolveLicense();
+
 // ---------- boot ----------
 loadModels().then(() => {
   refreshTrainerUi();
   gameMode = parseGameMode(lsGet(GAME_MODE_KEY));
+  licensePromise.then((r) => { if (LICENSE_ENFORCED) { licensedPro = r.licensed; setupUpgradeCard(); refreshTrainerUi(); refresh(); } }).catch(() => {});
+  setupUpgradeCard();
+  tableConfigPromise.then((cfg) => applyTableConfig(cfg)).catch(() => { brandingReady = true; });
   if (isD3()) { d3.bankroll = game.bankroll; d3.unit = game.unit; d3.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
   renderModePickers();
   renderPaytableForMode();
@@ -3261,7 +3394,9 @@ loadModels().then(() => {
     setGestures,
     pwa: () => ({ swSupported: 'serviceWorker' in navigator, secure: window.isSecureContext, swState }),
     vrPreview: (on: boolean, mr = false) => { setVrPreview(on, mr); return vrUiState(); },
-    trainer: () => ({ proPreview, coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? (isD3() ? 'play' : 'hold') : $('pull').classList.contains('coach-hint') ? (isD3() ? 'fold' : 'pull') : null), evalNow: isD3() ? currentD3CoachEval() : currentCoachEval() }),
+    branding: () => ({ ready: brandingReady, paused: tablePaused, slug: tableConfig.slug ?? null, config: { ...tableConfig }, modes: switchableModes().map((m) => m.id), cta: (document.getElementById('brand-cta') as HTMLAnchorElement | null)?.textContent ?? null }),
+    license: () => ({ enforced: LICENSE_ENFORCED, licensed: licensedPro, proUnlocked: proUnlocked(), metaBuild: IS_META_BUILD }),
+    trainer: () => ({ proPreview: proUnlocked(), coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? (isD3() ? 'play' : 'hold') : $('pull').classList.contains('coach-hint') ? (isD3() ? 'fold' : 'pull') : null), evalNow: isD3() ? currentD3CoachEval() : currentCoachEval() }),
     view: () => ({ mode: viewMode, seat, moving: Boolean(camTween), x: curPos.x, y: curPos.y, z: curPos.z, yaw, pitch, zoom, fov,
       stickVisible: !($('stick') as HTMLElement).hidden, viewbarVisible: getComputedStyle($('viewbar')).display !== 'none' }),
   };

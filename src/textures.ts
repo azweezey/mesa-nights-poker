@@ -104,6 +104,25 @@ export function cardAtlas(): CardAtlas {
   return { texture, uv: (card) => [(card.rank - 2) / 13, (3 - SUITS.indexOf(card.suit)) / 4] };
 }
 
+// optional branded card back (https image drawn inside the white border of the shared back texture)
+let cardBackBrand: CanvasImageSource | null = null;
+const cardBackCanvases = new WeakMap<THREE.Texture, HTMLCanvasElement>();
+function paintCardBackBrand(c: HTMLCanvasElement) {
+  if (!cardBackBrand) return;
+  const ctx = c.getContext('2d')!;
+  ctx.save();
+  roundRect(ctx, 14, 14, CW - 28, CH - 28, 12); ctx.clip();
+  ctx.drawImage(cardBackBrand, 14, 14, CW - 28, CH - 28);
+  ctx.restore();
+}
+export function applyCardBackBrand(t: THREE.CanvasTexture, img: CanvasImageSource | null) {
+  cardBackBrand = img;
+  const c = cardBackCanvases.get(t);
+  if (!c || !img) return;
+  paintCardBackBrand(c);
+  t.needsUpdate = true;
+}
+
 export function cardBackTexture(): THREE.CanvasTexture {
   // Arizona sunset back: terracotta field, deep turquoise diamond lattice, brushed-gold Sonoran sun + diamond motif.
   const { c, ctx } = canvas(CW, CH);
@@ -156,7 +175,20 @@ export function cardBackTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#f0cc84';
     ctx.beginPath(); ctx.moveTo(mx, my + dy - 12); ctx.lineTo(mx + 10, my + dy); ctx.lineTo(mx, my + dy + 12); ctx.lineTo(mx - 10, my + dy); ctx.closePath(); ctx.fill();
   }
-  return tex(c);
+  const t0 = tex(c);
+  cardBackCanvases.set(t0, c);
+  paintCardBackBrand(c);
+  return t0;
+}
+
+// optional table branding painted into the felt markings canvas (no extra draw calls)
+export interface FeltBrand { color?: string; logo?: CanvasImageSource | null; title?: string }
+let feltBrand: FeltBrand = {};
+export function setFeltBrand(b: FeltBrand) { feltBrand = { ...b }; }
+function shade(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k)));
+  return '#' + [ch(n >> 16), ch((n >> 8) & 255), ch(n & 255)].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
 // Felt markings. The plane covers x -0.9..0.9, z -0.46..0.46 (world), canvas 1800x920.
@@ -168,10 +200,21 @@ export function feltTexture(circles: { x: number; z: number; label: string; capt
   const { c, ctx } = canvas(FELT.w, FELT.h);
   // deep turquoise / agave-teal felt: brighter agave center fading to deep desert teal at the rail
   const fg = ctx.createRadialGradient(FELT.w / 2, FELT.h * 0.55, 80, FELT.w / 2, FELT.h * 0.55, FELT.w * 0.62);
-  fg.addColorStop(0, '#13696a');
-  fg.addColorStop(0.55, '#0f5959');
-  fg.addColorStop(1, '#0a3a3c');
+  const fc = feltBrand.color;
+  fg.addColorStop(0, fc ? shade(fc, 0.1) : '#13696a');
+  fg.addColorStop(0.55, fc ?? '#0f5959');
+  fg.addColorStop(1, fc ? shade(fc, -0.36) : '#0a3a3c');
   ctx.fillStyle = fg; ctx.fillRect(0, 0, FELT.w, FELT.h);
+  if (feltBrand.logo) {
+    // subtle centered logo watermark, drawn under the markings so bet circles and labels stay readable
+    const img = feltBrand.logo as HTMLImageElement;
+    const iw = img.naturalWidth || img.width || 1, ih = img.naturalHeight || img.height || 1;
+    const k = Math.min(520 / iw, 300 / ih);
+    const w = iw * k, h = ih * k;
+    ctx.save(); ctx.globalAlpha = 0.38;
+    ctx.drawImage(img, FELT.w / 2 - w / 2, FELT.h * 0.56 - h / 2, w, h);
+    ctx.restore();
+  }
   // subtle felt nap
   let seed = 7;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -228,7 +271,7 @@ export function feltTexture(circles: { x: number; z: number; label: string; capt
       a += half;
     }
   };
-  arcText('MESA NIGHTS POKER', radius, 'bold 50px Georgia, serif', gold, 8);
+  arcText((feltBrand.title || 'MESA NIGHTS POKER').toUpperCase().slice(0, 32), radius, 'bold 50px Georgia, serif', gold, 8);
   ctx.font = 'bold 24px Arial, sans-serif';
   ctx.fillStyle = cream;
   ctx.fillText('ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', cx, feltToCanvas(0, -0.05)[1]);

@@ -1,6 +1,6 @@
 // Mesa Nights Poker service worker: offline app shell + cache-first assets.
 // Bump VERSION on every deploy so old caches are dropped on activate.
-const VERSION = 'mnp-v7';
+const VERSION = 'mnp-v8';
 const SHELL_CACHE = VERSION + '-shell';
 const ASSET_CACHE = VERSION + '-assets';
 const SHELL = [
@@ -43,6 +43,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // table configs are always fetched fresh from the network so a paused table (active: false) takes effect immediately
+  if (url.pathname.includes('/tables/') || url.pathname.endsWith('config.json')) return;
   if (url.origin !== self.location.origin) return;
 
   // pages: network first (fresh deploys), cached shell when offline
