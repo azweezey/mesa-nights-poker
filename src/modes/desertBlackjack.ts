@@ -1,25 +1,38 @@
-// Desert Blackjack: classic 6-deck Vegas blackjack, dealer stands on all 17s (S17), natural blackjack pays 3:2.
-// Optional Sunburst Pairs side bet on your first 2 cards.
+// Desert Blackjack: classic 6-deck Vegas blackjack with optional rules picker (S17/H17, 3:2/6:5, late surrender),
+// Hi-Lo card counting trainer (seen cards only), and bankroll variance guide. For education only.
 // Pure, deterministic logic, no rendering. Shared by the app and scripts/test-desertblackjack.mjs.
-//
-// Round:
-//   1. Player posts the Main Bet (selected chip) + optional Sunburst Pairs (1 unit).
-//   2. Player gets 2 cards face up. Dealer gets 2 cards: 1 face up, 1 hole card face down.
-//   3. Sunburst Pairs settles right away on the player's first 2 cards (same rank):
-//        Suited Pair 25:1, Same-Color Pair 12:1, Mixed-Color Pair 6:1.
-//   4. Dealer Ace up: Insurance is offered (half the Main Bet, pays 2:1 if the dealer has blackjack).
-//   5. Naturals: both blackjack = push; player only = 3:2 right away; dealer only = main bet loses (insurance pays 2:1).
-//   6. Player turn: HIT, STAND, DOUBLE (any 2-card hand incl. after a split, 1 card then stand),
-//      SPLIT (first 2 cards of equal point value, up to 2 hands; split Aces get 1 card each and stand;
-//      21 on a split hand is a normal 21, pays 1:1).
-//   7. Dealer turn (if any player hand did not bust): flips the hole card, hits on 16 or less, stands on all 17s.
-//      Each hand: win 1:1, push returns the bet, lose forfeits the bet.
-// Payouts are "odds : 1": a winning bet returns its stake plus odds x stake. A push returns the stake.
 import { money, newDeck, rankShort, shuffle, START_BANKROLL, type Card } from '../rules';
 
 export const SHOE_DECKS = 6;
 export const SHOE_SIZE = 52 * SHOE_DECKS;
 export const RESHUFFLE_BELOW = 52;
+export const MAX_BET_UNITS = 8;
+
+export interface BJRules {
+  hitSoft17: boolean;            // false = S17 (default), true = H17
+  blackjackPayout: '3:2' | '6:5'; // '3:2' (default) or '6:5'
+  lateSurrender: boolean;        // false (default) or true
+}
+
+export const DEFAULT_BJ_RULES: BJRules = {
+  hitSoft17: false,
+  blackjackPayout: '3:2',
+  lateSurrender: false,
+};
+
+export const BJ_EDUCATION_LABEL = 'For education only · play money only';
+
+export const BJ_EDUCATIONAL_NOTE =
+  'For education only · play money only. Counting in your head is legal, but using a phone or device to count in a real casino is illegal in some states. Follow house rules — casinos set table rules, limits, and continuous shufflers to manage risk and may ask a player to stop. The house keeps an edge on typical play, and short-run results vary widely.';
+
+export const BJ_RULE_EXPLANATIONS = {
+  soft17: 'S17 vs H17: dealer hitting soft 17 adds ~0.22% house edge. Casinos often use H17 on lower-minimum tables to cover costs, while S17 gives players a slightly higher return.',
+  payout: '3:2 vs 6:5: paying 6:5 on a natural blackjack adds ~1.39% house edge. Casinos offer 6:5 on some lower-limit tables, while 3:2 is the traditional full-pay rule.',
+  surrender: 'Late surrender: recovering half the bet on tough starting hands trims ~0.07%–0.09% off the house edge. Many tables omit it to keep play simple and preserve house margin.',
+} as const;
+
+export const BJ_BANKROLL_NOTE =
+  'For education only · responsible limits & variance illustration. This is a rough estimate, not a guarantee. Short-run swings can be large even with careful sizing. Casinos also set table minimums and maximums to manage their own variance.';
 
 export function newShoe(): Card[] {
   const shoe: Card[] = [];
@@ -29,6 +42,54 @@ export function newShoe(): Card[] {
 
 export const bjValue = (c: Card) => (c.rank === 14 ? 11 : Math.min(c.rank, 10));
 export const isTenValue = (c: Card) => c.rank >= 10 && c.rank <= 13;
+
+// Hi-Lo tag: 2-6 = +1, 7-9 = 0, 10-A = -1.
+export function hiLoValue(c: Card): -1 | 0 | 1 {
+  if (c.rank >= 2 && c.rank <= 6) return 1;
+  if (c.rank >= 10) return -1;
+  return 0;
+}
+
+// Modest 1-8 counting spread: 1u at TC <= +1, 2u at +2, 4u at +3, 6u at +4, 8u at +5+.
+export function suggestedSpreadUnits(trueCount: number): number {
+  if (trueCount >= 5) return 8;
+  if (trueCount >= 4) return 6;
+  if (trueCount >= 3) return 4;
+  if (trueCount >= 2) return 2;
+  return 1;
+}
+
+export interface BJBankrollGuide {
+  bankroll: number;
+  spreadMax: number;
+  recommendedUnit: number;     // conservative estimate: floor(bankroll / 200)
+  playableChip: 5 | 25 | 100;  // closest table chip not exceeding recommendedUnit (or $5 min)
+  maxSpreadBet: number;        // recommendedUnit * spreadMax
+  underfundedForMinChip: boolean;
+  est100HandSwing: number;     // rough 1-SD swing illustration (~1.15 * unit * sqrt(100))
+  formulaNote: string;
+}
+
+// Conservative educational approximation: 1/200 of bankroll (~200 base units / 25 max bets for a 1-8 spread).
+// Standard blackjack single-hand SD is ~1.15 units (variance ~1.32), so 100 flat-unit hands have 1-SD ~11.5 units.
+export function estimateBankrollGuide(bankroll: number, spreadMax = MAX_BET_UNITS): BJBankrollGuide {
+  const safeBank = Math.max(0, Math.floor(bankroll));
+  const recommendedUnit = Math.max(1, Math.floor(safeBank / 200));
+  const playableChip: 5 | 25 | 100 = recommendedUnit >= 100 ? 100 : recommendedUnit >= 25 ? 25 : 5;
+  const underfundedForMinChip = safeBank < 1000; // $5 * 200 = $1,000
+  const maxSpreadBet = recommendedUnit * spreadMax;
+  const est100HandSwing = Math.round(1.15 * recommendedUnit * 10); // sqrt(100) = 10
+  return {
+    bankroll: safeBank,
+    spreadMax,
+    recommendedUnit,
+    playableChip,
+    maxSpreadBet,
+    underfundedForMinChip,
+    est100HandSwing,
+    formulaNote: 'Estimate: ~1/200 of bankroll per base unit for a 1–' + spreadMax + ' spread (~25 max bets). Single-hand SD is ~1.15 units, so a normal 100-hand swing at 1 unit is roughly ±' + money(est100HandSwing) + '.',
+  };
+}
 
 export interface BJScore { bestTotal: number; isSoft: boolean; isBlackjack: boolean; isBust: boolean }
 
@@ -54,7 +115,7 @@ export function sunburstPairs(cards: Card[]): { kind: PairsKind; odds: number; n
 }
 
 export type BJPhase = 'betting' | 'insurance' | 'player' | 'showdown';
-export type BJOutcome = 'blackjack' | 'win' | 'push' | 'lose' | 'bust';
+export type BJOutcome = 'blackjack' | 'win' | 'push' | 'lose' | 'bust' | 'surrender';
 
 export interface BJHand {
   cards: Card[];
@@ -81,11 +142,14 @@ export interface BJResult {
 }
 
 const newHand = (cards: Card[], bet: number, fromSplit = false): BJHand => ({ cards, bet, done: false, doubled: false, fromSplit, splitAce: false, outcome: null, returned: 0 });
+const roundCents = (v: number) => Math.round(v * 100) / 100;
 
 export class DesertBlackjackGame {
   bankroll = START_BANKROLL;
   unit = 25;
+  betUnits = 1;       // 1..8 multiplier so counting spreads are placeable with $5/$25/$100 chips
   pairsOn = false;
+  rules: BJRules = { ...DEFAULT_BJ_RULES };
   phase: BJPhase = 'betting';
   hands: BJHand[] = [];
   active = 0;
@@ -101,18 +165,32 @@ export class DesertBlackjackGame {
   shoe: Card[] = [];
   dealt = 0;          // cards dealt from the shoe since the last shuffle
   shuffles = 0;
+  runningCount = 0;   // Hi-Lo running count of seen cards only
+  seenCards = 0;      // count of seen cards since last shuffle (excludes unrevealed hole card)
+  private holeCounted = false;
+  handsSinceShuffle = 0;
   rigged: Card[] | null = null; // test hook: next cards in deal order [p1, dealer up, p2, dealer hole, ...]
   message = 'pick a chip and press deal';
   roundStart = START_BANKROLL;
 
   constructor() { this.reshuffle(); }
 
+  get mainBet(): number { return this.unit * this.betUnits; }
   get pairsWager(): number { return this.pairsOn ? this.unit : 0; }
-  get dealCost(): number { return this.unit + this.pairsWager; }
+  get dealCost(): number { return this.mainBet + this.pairsWager; }
   get canDeal(): boolean { return this.phase === 'betting' && this.bankroll >= this.dealCost; }
   get needsRebuy(): boolean { return (this.phase === 'betting' || this.phase === 'showdown') && this.bankroll < 5; }
-  get roundNet(): number { return this.bankroll - this.roundStart; }
+  get roundNet(): number { return roundCents(this.bankroll - this.roundStart); }
   get remaining(): number { return this.shoe.length - this.dealt; }
+  // Estimate remaining decks to the nearest half deck (minimum 0.5).
+  get decksRemaining(): number {
+    const unseen = Math.max(26, SHOE_SIZE - this.seenCards);
+    return Math.max(0.5, Math.round((unseen / 52) * 2) / 2);
+  }
+  get trueCountExact(): number { return this.runningCount / this.decksRemaining; }
+  get trueCount(): number { return Math.round(this.trueCountExact * 10) / 10; }
+  get suggestedUnits(): number { return suggestedSpreadUnits(this.trueCountExact); }
+
   get hand(): BJHand | null { return this.phase === 'player' ? this.hands[this.active] ?? null : null; }
   get insuranceOffer(): boolean { return this.phase === 'insurance'; }
   get deciding(): boolean { return this.phase === 'player' || this.phase === 'insurance'; }
@@ -123,6 +201,12 @@ export class DesertBlackjackGame {
     if (this.hands.length !== 1 || this.phase !== 'player') return false;
     const h = this.hands[0];
     return !h.done && h.cards.length === 2 && bjValue(h.cards[0]) === bjValue(h.cards[1]) && this.bankroll >= h.bet;
+  }
+  // Late surrender: only first decision on initial 2-card hand, after dealer checks for blackjack, not after split/hit/double.
+  get canSurrender(): boolean {
+    if (!this.rules.lateSurrender || this.phase !== 'player' || this.hands.length !== 1) return false;
+    const h = this.hands[0];
+    return Boolean(h && !h.done && !h.fromSplit && h.cards.length === 2);
   }
   get canInsure(): boolean { return this.phase === 'insurance' && this.bankroll >= this.bet / 2; }
   get inPlay(): number {
@@ -139,10 +223,27 @@ export class DesertBlackjackGame {
     return String(scoreHand(this.dealer).bestTotal);
   }
 
+  private observeCard(c: Card): void {
+    this.runningCount += hiLoValue(c);
+    this.seenCards++;
+  }
+
+  private revealDealerHole(): void {
+    this.dealerRevealed = true;
+    if (!this.holeCounted && this.dealer.length >= 2) {
+      this.holeCounted = true;
+      this.observeCard(this.dealer[1]);
+    }
+  }
+
   reshuffle(): void {
     this.shoe = shuffle(newShoe());
     this.dealt = 0;
     this.shuffles++;
+    this.runningCount = 0;
+    this.seenCards = 0;
+    this.holeCounted = false;
+    this.handsSinceShuffle = 0;
   }
 
   private draw(): Card {
@@ -157,6 +258,31 @@ export class DesertBlackjackGame {
     this.message = this.bettingMessage();
     return true;
   }
+
+  setBetUnits(n: number): boolean {
+    if (this.phase !== 'betting' && this.phase !== 'showdown') return false;
+    const clamped = Math.max(1, Math.min(MAX_BET_UNITS, Math.round(n)));
+    if (!Number.isFinite(clamped)) return false;
+    this.betUnits = clamped;
+    this.message = this.bettingMessage();
+    return true;
+  }
+
+  stepBetUnits(delta: number): boolean {
+    return this.setBetUnits(this.betUnits + delta);
+  }
+
+  setRules(partial: Partial<BJRules>): boolean {
+    if (this.phase !== 'betting' && this.phase !== 'showdown') return false;
+    this.rules = {
+      hitSoft17: typeof partial.hitSoft17 === 'boolean' ? partial.hitSoft17 : this.rules.hitSoft17,
+      blackjackPayout: partial.blackjackPayout === '6:5' || partial.blackjackPayout === '3:2' ? partial.blackjackPayout : this.rules.blackjackPayout,
+      lateSurrender: typeof partial.lateSurrender === 'boolean' ? partial.lateSurrender : this.rules.lateSurrender,
+    };
+    this.message = this.bettingMessage();
+    return true;
+  }
+
   setPairs(on: boolean): boolean {
     if (this.phase !== 'betting') return false;
     this.pairsOn = on;
@@ -167,8 +293,9 @@ export class DesertBlackjackGame {
 
   bettingMessage(): string {
     if (this.needsRebuy) return 'out of chips: rebuy';
-    if (this.bankroll < this.dealCost) return 'not enough chips for the bet' + (this.pairsOn ? ' + sunburst pairs' : '') + ': lower the chip or reset chips';
-    return 'main bet ' + money(this.unit) + (this.pairsOn ? ' + sunburst pairs ' + money(this.unit) : '') + ' · press deal';
+    if (this.bankroll < this.dealCost) return 'not enough chips for the bet' + (this.pairsOn ? ' + sunburst pairs' : '') + ': lower the bet or reset chips';
+    const mult = this.betUnits > 1 ? ' (' + this.betUnits + '×' + money(this.unit) + ')' : '';
+    return 'main bet ' + money(this.mainBet) + mult + (this.pairsOn ? ' + sunburst pairs ' + money(this.unit) : '') + ' · press deal';
   }
 
   deal(): boolean {
@@ -177,14 +304,20 @@ export class DesertBlackjackGame {
     if (this.bankroll < this.dealCost) { this.message = this.bettingMessage(); return false; }
     if (this.remaining < RESHUFFLE_BELOW) this.reshuffle();
     this.roundStart = this.bankroll;
-    this.bet = this.unit;
+    this.bet = this.mainBet;
     this.pairs = this.pairsWager;
-    this.bankroll -= this.bet + this.pairs;
+    this.bankroll = roundCents(this.bankroll - (this.bet + this.pairs));
     const p1 = this.draw(), d1 = this.draw(), p2 = this.draw(), d2 = this.draw();
     this.hands = [newHand([p1, p2], this.bet)];
     this.active = 0;
     this.dealer = [d1, d2];
     this.dealerRevealed = false;
+    this.holeCounted = false;
+    this.handsSinceShuffle++;
+    // Count only the 3 cards the player can actually see (not d2, the face-down hole card).
+    this.observeCard(p1);
+    this.observeCard(d1);
+    this.observeCard(p2);
     this.result = null;
     this.insuranceBet = 0; this.insuranceTaken = false; this.insuranceReturned = 0;
 
@@ -192,7 +325,7 @@ export class DesertBlackjackGame {
     const sp = sunburstPairs([p1, p2]);
     const pairsReturned = this.pairs > 0 && sp.odds > 0 ? this.pairs * (sp.odds + 1) : 0;
     this.pairsResult = this.pairs > 0 ? { ...sp, returned: pairsReturned } : null;
-    this.bankroll += pairsReturned;
+    this.bankroll = roundCents(this.bankroll + pairsReturned);
     const pairsNote = this.pairsResult ? (sp.odds > 0 ? ' · sunburst pairs ' + sp.name.toLowerCase() + ' ' + sp.odds + ':1 +' + money(pairsReturned) : ' · sunburst pairs −' + money(this.pairs)) : '';
 
     if (d1.rank === 14) {
@@ -202,9 +335,18 @@ export class DesertBlackjackGame {
     }
     if (this.checkNaturals()) return true;
     this.phase = 'player';
-    this.message = 'hit, stand' + (this.canDouble ? ', double' : '') + (this.canSplit ? ' or split' : '') + pairsNote;
+    this.message = this.playerPrompt() + pairsNote;
     this.autoAdvance();
     return true;
+  }
+
+  private playerPrompt(): string {
+    const opts = ['hit', 'stand'];
+    if (this.canDouble) opts.push('double');
+    if (this.canSplit) opts.push('split');
+    if (this.canSurrender) opts.push('surrender');
+    if (opts.length <= 2) return opts.join(' or ');
+    return opts.slice(0, -1).join(', ') + ' or ' + opts[opts.length - 1];
   }
 
   // Returns true if the round ended on naturals.
@@ -212,7 +354,7 @@ export class DesertBlackjackGame {
     const pbj = scoreHand(this.hands[0].cards).isBlackjack;
     const dbj = scoreHand(this.dealer).isBlackjack;
     if (!pbj && !dbj) return false;
-    this.dealerRevealed = true;
+    this.revealDealerHole();
     this.settleNaturals(pbj, dbj);
     return true;
   }
@@ -220,9 +362,10 @@ export class DesertBlackjackGame {
   private settleNaturals(pbj: boolean, dbj: boolean) {
     const h = this.hands[0];
     h.done = true;
-    if (this.insuranceTaken && dbj) this.insuranceReturned = this.insuranceBet * 3;
+    if (this.insuranceTaken && dbj) this.insuranceReturned = roundCents(this.insuranceBet * 3);
+    const bjMult = this.rules.blackjackPayout === '6:5' ? 2.2 : 2.5;
     if (pbj && dbj) { h.outcome = 'push'; h.returned = h.bet; }
-    else if (pbj) { h.outcome = 'blackjack'; h.returned = h.bet * 2.5; }
+    else if (pbj) { h.outcome = 'blackjack'; h.returned = roundCents(h.bet * bjMult); }
     else { h.outcome = 'lose'; h.returned = 0; }
     this.finish();
   }
@@ -231,19 +374,32 @@ export class DesertBlackjackGame {
     if (this.phase !== 'insurance') return false;
     if (take && !this.canInsure) return false;
     this.insuranceTaken = take;
-    this.insuranceBet = take ? this.bet / 2 : 0;
-    this.bankroll -= this.insuranceBet;
+    this.insuranceBet = take ? roundCents(this.bet / 2) : 0;
+    this.bankroll = roundCents(this.bankroll - this.insuranceBet);
     if (this.checkNaturals()) return true;
     // dealer has no blackjack: insurance loses
     this.phase = 'player';
-    this.message = (take ? 'insurance lost · ' : '') + 'hit, stand' + (this.canDouble ? ', double' : '') + (this.canSplit ? ' or split' : '');
+    this.message = (take ? 'insurance lost · ' : '') + this.playerPrompt();
+    return true;
+  }
+
+  surrender(): boolean {
+    if (!this.canSurrender) return false;
+    const h = this.hands[0];
+    h.done = true;
+    h.outcome = 'surrender';
+    h.returned = roundCents(h.bet / 2);
+    this.revealDealerHole();
+    this.finish();
     return true;
   }
 
   hit(): boolean {
     const h = this.hand;
     if (!h || h.done) return false;
-    h.cards.push(this.draw());
+    const c = this.draw();
+    h.cards.push(c);
+    this.observeCard(c);
     const s = scoreHand(h.cards);
     if (s.isBust || s.bestTotal === 21) h.done = true;
     this.afterAction();
@@ -261,10 +417,12 @@ export class DesertBlackjackGame {
   double(): boolean {
     const h = this.hand;
     if (!h || !this.canDouble) return false;
-    this.bankroll -= h.bet;
-    h.bet *= 2;
+    this.bankroll = roundCents(this.bankroll - h.bet);
+    h.bet = roundCents(h.bet * 2);
     h.doubled = true;
-    h.cards.push(this.draw());
+    const c = this.draw();
+    h.cards.push(c);
+    this.observeCard(c);
     h.done = true;
     this.afterAction();
     return true;
@@ -273,26 +431,33 @@ export class DesertBlackjackGame {
   split(): boolean {
     if (!this.canSplit) return false;
     const h = this.hands[0];
-    this.bankroll -= h.bet;
-    const aces = h.cards[0].rank === 14;
-    const a = newHand([h.cards[0]], h.bet, true);
-    const b = newHand([h.cards[1]], h.bet, true);
-    a.splitAce = aces; b.splitAce = aces;
-    this.hands = [a, b];
-    a.cards.push(this.draw());
-    b.cards.push(this.draw());
-    for (const x of this.hands) if (aces || scoreHand(x.cards).bestTotal === 21 || scoreHand(x.cards).isBust) x.done = true;
+    this.bankroll = roundCents(this.bankroll - h.bet);
+    const [c1, c2] = h.cards;
+    const aces = c1.rank === 14 && c2.rank === 14;
+    const d1 = this.draw();
+    const d2 = this.draw();
+    this.observeCard(d1);
+    this.observeCard(d2);
+    const h1 = newHand([c1, d1], h.bet, true);
+    const h2 = newHand([c2, d2], h.bet, true);
+    if (aces) {
+      h1.splitAce = true; h1.done = true;
+      h2.splitAce = true; h2.done = true;
+    } else {
+      if (scoreHand(h1.cards).bestTotal === 21) h1.done = true;
+      if (scoreHand(h2.cards).bestTotal === 21) h2.done = true;
+    }
+    this.hands = [h1, h2];
     this.active = 0;
     this.afterAction();
     return true;
   }
 
   private afterAction() {
-    // move to the next unfinished hand
     while (this.active < this.hands.length && this.hands[this.active].done) this.active++;
     if (this.active < this.hands.length) {
       const h = this.hands[this.active];
-      this.message = (this.hands.length > 1 ? 'hand ' + (this.active + 1) + ' · ' : '') + scoreHand(h.cards).bestTotal + ' · hit or stand' + (this.canDouble ? ' · double' : '') + (this.canSplit ? ' · split' : '');
+      this.message = (this.hands.length > 1 ? 'hand ' + (this.active + 1) + ' · ' : '') + scoreHand(h.cards).bestTotal + ' · ' + this.playerPrompt();
       return;
     }
     this.dealerTurn();
@@ -300,17 +465,28 @@ export class DesertBlackjackGame {
 
   private autoAdvance() { /* reserved: naturals are handled before the player turn */ }
 
+  private dealerShouldHit(): boolean {
+    const d = scoreHand(this.dealer);
+    if (d.bestTotal < 17) return true;
+    if (d.bestTotal === 17 && d.isSoft && this.rules.hitSoft17) return true;
+    return false;
+  }
+
   private dealerTurn() {
-    this.dealerRevealed = true;
+    this.revealDealerHole();
     const anyLive = this.hands.some((h) => !scoreHand(h.cards).isBust);
     if (anyLive) {
-      while (scoreHand(this.dealer).bestTotal <= 16) this.dealer.push(this.draw());
+      while (this.dealerShouldHit()) {
+        const c = this.draw();
+        this.dealer.push(c);
+        this.observeCard(c);
+      }
     }
     const d = scoreHand(this.dealer);
     for (const h of this.hands) {
       const p = scoreHand(h.cards);
       if (p.isBust) { h.outcome = 'bust'; h.returned = 0; }
-      else if (d.isBust || p.bestTotal > d.bestTotal) { h.outcome = 'win'; h.returned = h.bet * 2; }
+      else if (d.isBust || p.bestTotal > d.bestTotal) { h.outcome = 'win'; h.returned = roundCents(h.bet * 2); }
       else if (p.bestTotal === d.bestTotal) { h.outcome = 'push'; h.returned = h.bet; }
       else { h.outcome = 'lose'; h.returned = 0; }
     }
@@ -319,11 +495,16 @@ export class DesertBlackjackGame {
 
   private finish() {
     this.phase = 'showdown';
-    this.dealerRevealed = true;
-    const handsReturned = this.hands.reduce((n, h) => n + h.returned, 0);
-    this.bankroll += handsReturned + this.insuranceReturned;
+    this.revealDealerHole();
+    const handsReturned = roundCents(this.hands.reduce((n, h) => n + h.returned, 0));
+    this.bankroll = roundCents(this.bankroll + handsReturned + this.insuranceReturned);
     const pairsReturned = this.pairsResult?.returned ?? 0;
-    const label = (o: BJOutcome | null) => o === 'blackjack' ? 'blackjack 3:2' : o === 'win' ? 'win' : o === 'push' ? 'push' : o === 'bust' ? 'bust' : 'lose';
+    const label = (o: BJOutcome | null) =>
+      o === 'blackjack' ? 'blackjack ' + this.rules.blackjackPayout
+        : o === 'surrender' ? 'surrender'
+          : o === 'win' ? 'win'
+            : o === 'push' ? 'push'
+              : o === 'bust' ? 'bust' : 'lose';
     const parts: string[] = [];
     this.hands.forEach((h, i) => parts.push((this.hands.length > 1 ? 'hand ' + (i + 1) + ' ' : '') + scoreHand(h.cards).bestTotal + ' ' + label(h.outcome)));
     parts.push('dealer ' + scoreHand(this.dealer).bestTotal + (scoreHand(this.dealer).isBlackjack ? ' (blackjack)' : ''));
@@ -336,7 +517,7 @@ export class DesertBlackjackGame {
       dealerBlackjack: scoreHand(this.dealer).isBlackjack,
       insuranceBet: this.insuranceBet, insuranceReturned: this.insuranceReturned,
       pairsBet: this.pairs, pairsOdds: this.pairsResult?.odds ?? 0, pairsReturned,
-      returned: handsReturned + this.insuranceReturned + pairsReturned,
+      returned: roundCents(handsReturned + this.insuranceReturned + pairsReturned),
       text: parts.join(' · '),
     };
     this.message = this.result.text + ' · net ' + (net >= 0 ? '+' : '−') + money(Math.abs(net));
@@ -345,7 +526,7 @@ export class DesertBlackjackGame {
   // chips still in play if the round is abandoned mid-hand (mode switch)
   abandonRefund(): number {
     if (this.phase === 'insurance') return this.bet;
-    if (this.phase === 'player') return this.hands.reduce((n, h) => n + h.bet, 0);
+    if (this.phase === 'player') return roundCents(this.hands.reduce((n, h) => n + h.bet, 0));
     return 0;
   }
 
@@ -359,6 +540,7 @@ export class DesertBlackjackGame {
     this.phase = 'betting';
     this.hands = []; this.active = 0; this.dealer = [];
     this.dealerRevealed = false;
+    this.holeCounted = false;
     this.bet = 0; this.pairs = 0; this.pairsResult = null;
     this.insuranceBet = 0; this.insuranceTaken = false; this.insuranceReturned = 0;
     this.result = null;
@@ -372,24 +554,23 @@ export class DesertBlackjackGame {
   }
 
   snapshot() {
-    const key = (c: Card) => rankShort(c.rank) + c.suit;
-    const done = this.phase === 'showdown';
     return {
-      mode: 'desert-blackjack', bankroll: this.bankroll, unit: this.unit, phase: this.phase,
-      pairsOn: this.pairsOn, bet: this.bet, pairs: this.pairs,
-      pairsResult: this.pairsResult ? { ...this.pairsResult } : null,
-      hands: this.hands.map((h) => ({ cards: h.cards.map(key), total: scoreHand(h.cards).bestTotal, soft: scoreHand(h.cards).isSoft, bet: h.bet, done: h.done, doubled: h.doubled, fromSplit: h.fromSplit, outcome: h.outcome })),
-      active: this.active,
-      player: (this.hands[this.active] ?? this.hands[0])?.cards.map(key) ?? [],
-      dealer: this.dealer.map((c, i) => (i === 1 && !this.dealerRevealed ? '??' : key(c))),
-      dealerCards: this.dealer.map(key),
+      mode: 'desert-blackjack' as const,
+      bankroll: this.bankroll, unit: this.unit, betUnits: this.betUnits, mainBet: this.mainBet,
+      pairsOn: this.pairsOn, dealCost: this.dealCost,
+      rules: { ...this.rules },
+      phase: this.phase, active: this.active,
+      hands: this.hands.map((h) => ({ cards: h.cards.map((c) => rankShort(c.rank) + c.suit), total: scoreHand(h.cards).bestTotal, soft: scoreHand(h.cards).isSoft, bet: h.bet, done: h.done, doubled: h.doubled, fromSplit: h.fromSplit, outcome: h.outcome, returned: h.returned })),
+      dealer: this.dealer.map((c, i) => (i === 0 || this.dealerRevealed ? rankShort(c.rank) + c.suit : '??')),
+      dealerTotal: this.dealerShownTotal(),
       dealerRevealed: this.dealerRevealed,
-      dealerShown: this.dealerShownTotal(),
-      insuranceBet: this.insuranceBet, insuranceTaken: this.insuranceTaken,
-      canHit: this.canHit, canStand: this.canStand, canDouble: this.canDouble, canSplit: this.canSplit, canInsure: this.canInsure,
-      result: this.result ? { ...this.result, hands: this.result.hands.map((h) => ({ ...h, cards: h.cards.map(key) })) } : null,
-      message: this.message, needsRebuy: this.needsRebuy, canDeal: this.canDeal, dealCost: this.dealCost,
-      roundNet: done ? this.roundNet : 0, remaining: this.remaining, shuffles: this.shuffles,
+      canDeal: this.canDeal, canHit: this.canHit, canStand: this.canStand,
+      canDouble: this.canDouble, canSplit: this.canSplit, canSurrender: this.canSurrender, canInsure: this.canInsure,
+      remaining: this.remaining, shuffles: this.shuffles,
+      runningCount: this.runningCount, trueCount: this.trueCount, decksRemaining: this.decksRemaining,
+      seenCards: this.seenCards, suggestedUnits: this.suggestedUnits, handsSinceShuffle: this.handsSinceShuffle,
+      insuranceBet: this.insuranceBet, insuranceTaken: this.insuranceTaken, pairs: this.pairs, pairsResult: this.pairsResult,
+      result: this.result, message: this.message,
     };
   }
 }

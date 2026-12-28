@@ -8,7 +8,7 @@
 import { evaluateHand, newDeck, rankLabel, rankShort, type Card } from './rules';
 
 export type Choice = 'hold' | 'pull' | 'play' | 'fold';
-export type CoachMode = 'off' | 'learn' | 'quiz';
+export type CoachMode = 'off' | 'learn' | 'quiz' | 'count';
 
 export interface CoachEval {
   bet: 1 | 2;

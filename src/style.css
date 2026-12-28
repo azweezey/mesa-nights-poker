@@ -281,3 +281,21 @@ ul.gcheat li { padding: 1px 0; }
 #actions:has(#split:not([hidden])), #actions:has(#bet3:not([hidden])):has(#ride:not([hidden])) { gap: 6px; width: 100%; }
 #actions:has(#split:not([hidden])) button, #actions:has(#bet3:not([hidden])):has(#ride:not([hidden])) button { flex: 1 1 0; min-width: 0; width: auto; padding-left: 2px; padding-right: 2px; font-size: 13px; letter-spacing: 0; white-space: nowrap; }
 #tray .srow.bjactive { outline: 2px solid #ffd35a; border-radius: 8px; }
+
+/* Desert Blackjack strategy tools (counting bar, spread stepper, rules/bankroll modal) */
+.bjspread { display: inline-flex; align-items: center; gap: 4px; background: rgba(24, 15, 18, 0.85); border: 1.5px solid #d08a52; border-radius: 999px; padding: 2px 6px; }
+.bjspread .small { min-width: 28px; min-height: 28px; padding: 0 6px; font-size: 14px; }
+.bjspread .bjval { font: bold 13px Arial, sans-serif; color: #ffe08a; min-width: 26px; text-align: center; }
+.bjcountbar { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; max-width: 96vw; padding: 4px 10px; border-radius: 12px; background: rgba(20, 32, 34, 0.92); border: 1.5px solid #7ee0d4; color: #e8fffa; font: bold 12px Arial, sans-serif; }
+.bjcountbar .small { min-height: 26px; padding: 2px 8px; font-size: 11.5px; }
+.bj-edu-badge { margin: 4px 0 8px; padding: 4px 10px; border-radius: 8px; background: rgba(31, 154, 146, 0.22); border: 1px solid #7ee0d4; color: #cffaf4; font: bold 12px Arial, sans-serif; text-align: center; }
+.bjtabs { width: 100%; margin-bottom: 10px; }
+.bjtabs .segb { flex: 1; }
+.bjtools-sheet { max-height: 88vh; overflow-y: auto; }
+.bjstepper { display: inline-flex; align-items: center; gap: 6px; }
+.bjstepper .small { min-width: 34px; min-height: 32px; padding: 2px 8px; }
+.bjstepper b { min-width: 54px; text-align: center; color: #fff6e6; font-size: 14px; }
+.bjsec { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(214, 138, 84, 0.3); }
+.bjedunote { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(16, 12, 16, 0.65); border: 1px solid rgba(214, 138, 84, 0.35); line-height: 1.35; }
+.bjwarn { color: #ffd08a; }
+.bjquizbox { padding-top: 6px; border-top: 1px solid rgba(214, 138, 84, 0.25); }

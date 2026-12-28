@@ -80,6 +80,12 @@ Classic 6-deck blackjack against the dealer. The dealer stands on all 17s (S17),
 - Coach: complete 6-deck S17 basic strategy (with double after split). Learn shows the play and the reason and highlights its button; Quiz grades Hit / Stand / Double / Split / Insurance. Insurance always says NO INSURANCE (about -7.4% house edge).
 - Hand gestures in VR: OK = DEAL (betting), HIT (playing) or NO INSURANCE; thumbs up = STAND; thumbs down = DOUBLE when allowed, otherwise HIT; left palm up = menu.
 
+- **Strategy Tools (for education only · play money only):** open **Settings → counting, rules & bankroll guide** on phone/desktop, or tap **BJ TOOLS** (or **SETTINGS → COUNT / RULES**) in VR.
+  - **Hi-Lo card counting (`COUNT` coach mode, Pro Trainer):** tracks only seen cards (2–6 = +1, 7–9 = 0, 10–A = −1; dealer's hole card is not counted until revealed; resets on reshuffle), estimates decks remaining to the nearest half-deck, computes true count, suggests a 1–8 unit spread (placeable via the `1×`–`8×` bet-unit steppers or **match spread**), flags Illustrious 18 & Fab 4 index deviations, and includes a **hide count (quiz)** mode with stepper entry (exact running count, true count within 1) and saved accuracy.
+  - **Late surrender (optional, off by default):** first decision on the initial 2-card hand after the dealer checks for blackjack (not after split/hit/double); forfeits half the bet and is covered by Learn, Quiz, and Fab 4 counting deviations.
+  - **Rules picker (saved on this device, changeable between hands):** S17 vs H17, 3:2 vs 6:5 natural blackjack, and late surrender on/off — updates the paytable, basic strategy coach, and payouts, with balanced house-edge notes for both player and house.
+  - **Bankroll guide (estimate):** conservative 1/200 base-unit and 100-hand 1-SD variance illustration framed around responsible limits.
+
 ## Pro Trainer features
 - **Exact-EV Strategy Coach** with two modes: **Learn** (shows the best Hold / Pull play and its EV before you decide) and **Quiz** (grades your decision after you make it).
 - **Trainer & Stats** sheet: accuracy, total EV, mistakes, and a decision log, with **CSV export**.
@@ -145,6 +151,6 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 ## Table branding + Pro license hooks (app side)
 - Branded tables: `?table=<slug>` or `/t/<slug>` loads `https://poker.mesanights.vip/tables/<slug>/config.json` (override with `VITE_API_BASE`), `cache: 'no-store'`, 3 s timeout. No slug, offline, timeout or 404 = default Mesa Nights Poker table, so offline PWA play is unchanged.
 - Config fields used: `feltColor` (#rrggbb) and `feltLogoUrl` (https) are painted into the existing felt canvas, `cardBackUrl` (https) into the shared card-back texture (0 extra draw calls), `brandName` on the felt title, `ctaLabel` + `ctaUrl` (https) as a small HUD link badge, `allowedModes` limits the Game Mode switcher (Settings + VR Settings), `active: false` shows "Table Paused — Contact Host" and blocks play.
-- Service worker `mnp-v13` never caches `/tables/` or `config.json`.
+- Service worker `mnp-v14` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.

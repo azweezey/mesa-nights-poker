@@ -194,6 +194,79 @@ async function scenario(label, viewport, mobile) {
   check(label + ': Quiz grades standing hard 16 vs 6 as optimal', tr.lastGrade && tr.lastGrade.grade === 'optimal' && /Optimal/.test(tr.coachText || ''), tr.coachText);
   check(label + ': stats counted graded decisions', tr.stats.graded >= 2, JSON.stringify(tr.stats));
 
+
+  // --- New strategy features: Hi-Lo Counting, Late Surrender, Rules Picker, Bankroll Guide ---
+  // Rules picker: enable H17, 6:5, Late Surrender and verify persistence + UI copy
+  await page.click('#settings-btn');
+  check(label + ': Settings shows Blackjack Strategy Tools section with education-only label', await visible(page, '#bj-settings-sec'));
+  await page.click('#open-bj-tools');
+  const eduBadge = (await page.textContent('.bj-edu-badge') || '').trim();
+  const eduNote = (await page.textContent('#bj-edu-note') || '').trim();
+  check(label + ': Strategy Tools displays For education only label & neutral note', /for education only/i.test(eduBadge) && /for education only/i.test(eduNote) && /device/i.test(eduNote), eduBadge);
+  if (shots && label === 'phone') await page.screenshot({ path: path.join(proof, 'bj-phone-tools-count.png') });
+
+  // Switch to Rules tab and enable H17, 6:5, Late Surrender
+  await page.click('button[data-bjtab="rules"]');
+  await page.click('#bj-rule-h17');
+  await page.click('#bj-rule-65');
+  await page.click('#bj-rule-suron');
+  let bt = await page.evaluate(() => window.__MNP__.bjTools());
+  check(label + ': Rules picker updates H17, 6:5, Late Surrender and persists', bt.rules.hitSoft17 === true && bt.rules.blackjackPayout === '6:5' && bt.rules.lateSurrender === true && /hitSoft17/.test(await page.evaluate(() => localStorage.getItem('mnp-bj-rules-v1') || '')), JSON.stringify(bt.rules));
+  if (shots && label === 'phone') await page.screenshot({ path: path.join(proof, 'bj-phone-tools-rules.png') });
+
+  // Switch to Bankroll tab and check estimate
+  await page.click('button[data-bjtab="bankroll"]');
+  const brUnitTxt = (await page.textContent('#bj-br-unit') || '').trim();
+  const brNoteTxt = (await page.textContent('#bj-br-note') || '').trim();
+  check(label + ': Bankroll guide shows 1/200 estimate & education-only variance note', /\$\d+/.test(brUnitTxt) && /for education only/i.test(brNoteTxt), brUnitTxt);
+  if (shots && label === 'phone') await page.screenshot({ path: path.join(proof, 'bj-phone-tools-bankroll.png') });
+
+  // Switch to Counting tab, turn on COUNT mode, adjust spread units
+  await page.click('button[data-bjtab="counting"]');
+  await page.click('#bj-count-toggle');
+  await page.click('#bj-m-up');
+  bt = await page.evaluate(() => window.__MNP__.bjTools());
+  check(label + ': COUNT mode enabled and spread bet units incremented to 2x', (await trainer(page)).coachMode === 'count' && bt.betUnits === 2, JSON.stringify({ mode: (await trainer(page)).coachMode, units: bt.betUnits }));
+  await page.click('#bj-tools-close');
+  await page.click('#settings-close');
+
+  // Deal hard 16 vs 10 with late surrender ON and COUNT mode ON
+  s = await dealRig(page, ['TS', 'TH', '6D', '7C']);
+  check(label + ': Counting bar visible and Surrender button visible when legal', (await visible(page, '#bj-countbar')) && (await visible(page, '#surrender')), String(s.canSurrender));
+  lay = await hudOverlaps(page);
+  check(label + ': Counting + Surrender HUD has no overlaps / off-screen', lay.off.length === 0 && lay.hits.length === 0, JSON.stringify(lay));
+  if (shots && label === 'phone') await page.screenshot({ path: path.join(proof, 'bj-phone-counting.png') });
+
+  // Execute late surrender
+  const preSurBank = s.bankroll;
+  const surBet = s.hands[0].bet;
+  await page.click('#surrender');
+  await waitIdle(page);
+  s = await state(page);
+  check(label + ': Surrender returns half the bet and ends hand', s.phase === 'showdown' && s.hands[0].outcome === 'surrender' && Math.abs(s.bankroll - (preSurBank + surBet / 2)) < 0.01, s.message);
+
+  // Test count quiz entry (hide count, check count with steppers)
+  await page.click('#bj-count-hide');
+  await page.click('#bj-count-tools');
+  const hiddenRC = (await page.textContent('#bj-rc') || '').trim();
+  check(label + ': Hide count (quiz) masks RC readout', hiddenRC === '—', hiddenRC);
+  await page.click('#bj-q-check');
+  bt = await page.evaluate(() => window.__MNP__.bjTools());
+  check(label + ': Count quiz grades entry and tracks accuracy', bt.countQuizStats.total >= 1 && bt.lastCountGrade !== null, JSON.stringify(bt.countQuizStats));
+  await page.click('#bj-hide-toggle');
+  await page.click('#bj-tools-close');
+
+  // Reset rules back to default S17 / 3:2 / surrender off and 1x unit before rest of scenario
+  await page.click('#next');
+  await waitIdle(page);
+  await page.click('#bj-count-tools');
+  await page.click('#bj-m-down');
+  await page.click('button[data-bjtab="rules"]');
+  await page.click('#bj-rule-s17');
+  await page.click('#bj-rule-32');
+  await page.click('#bj-rule-suroff');
+  await page.click('#bj-tools-close');
+
   // switch away mid-hand refunds and other modes still load
   s = await dealRig(page, ['TS', '9H', '2D', '7C']);
   const before = s.bankroll;
@@ -273,6 +346,36 @@ await scenario('phone', { width: 390, height: 844 }, true);
   await gesture('ok');
   s = await state(page);
   check('vr: OK gesture declines insurance', s.phase === 'showdown' && s.insuranceTaken === false, s.phase + ' ' + s.message);
+
+  // --- VR: BJ TOOLS panel (COUNT + RULES/BANKROLL) & SURRENDER button ---
+  await page.evaluate(() => window.__MNP__.act('vrBjTools'));
+  ui = await page.evaluate(() => window.__MNP__.vrUi());
+  check('vr: BJ TOOLS opens COUNT tab with steppers', ui.panelOpen && ui.panelTab === 'count' && ui.regions.some((r) => r.id === 'bjQuizCheck'), ui.panelTab);
+  // Turn on count mode in VR panel
+  const cmReg = ui.regions.find((r) => r.id === 'bjCountMode');
+  if (cmReg) await page.mouse.click(cmReg.x, cmReg.y);
+  if (shots) await page.screenshot({ path: path.join(proof, 'bj-vr-panel-count.png') });
+  // Switch to RULES tab in VR panel and enable Late Surrender
+  ui = await page.evaluate(() => window.__MNP__.vrUi());
+  const rulesTab = ui.regions.find((r) => r.id === 'tab:rules');
+  if (rulesTab) await page.mouse.click(rulesTab.x, rulesTab.y);
+  ui = await page.evaluate(() => window.__MNP__.vrUi());
+  check('vr: RULES tab shows S17/H17, 3:2/6:5, Late Surrender & Bankroll Guide', ui.panelTab === 'rules' && ui.regions.some((r) => r.id === 'bjRule:suron'), ui.panelTab);
+  const surOn = ui.regions.find((r) => r.id === 'bjRule:suron');
+  if (surOn) await page.mouse.click(surOn.x, surOn.y);
+  if (shots) await page.screenshot({ path: path.join(proof, 'bj-vr-panel-rules.png') });
+  // Close panel, deal hard 16 vs 10 and verify SURRENDER 3D button is visible
+  await page.evaluate(() => window.__MNP__.act('vrBjTools'));
+  await page.evaluate(() => window.__MNP__.rig(['TS', 'TH', '6D', '7C']));
+  await gesture('ok');
+  const visSur = await page.evaluate(() => window.__MNP__.buttonLabels());
+  check('vr: SURRENDER 3D button shown when legal', visSur.surrender === 'SURRENDER' && visSur.vrBjTools === 'BJ TOOLS', JSON.stringify(visSur));
+  if (shots) await page.screenshot({ path: path.join(proof, 'bj-vr-surrender.png') });
+  await page.evaluate(() => window.__MNP__.act('surrender'));
+  await waitIdle(page);
+  s = await state(page);
+  check('vr: SURRENDER 3D button settles hand at half bet', s.phase === 'showdown' && s.hands[0].outcome === 'surrender', s.message);
+
   await gesture('palmUp', 'left');
   ui = await page.evaluate(() => window.__MNP__.vrUi());
   check('vr: left palm up opens the menu panel', ui.panelOpen, String(ui.panelOpen));

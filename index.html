@@ -48,7 +48,17 @@
       <button data-unit="5" class="chip">$5</button>
       <button data-unit="25" class="chip sel">$25</button>
       <button data-unit="100" class="chip">$100</button>
+      <span id="bj-spread" class="bjspread" hidden role="group" aria-label="bet units spread">
+        <button id="bj-spread-down" class="small" type="button" aria-label="decrease bet units">−</button>
+        <span id="bj-spread-val" class="bjval">1×</span>
+        <button id="bj-spread-up" class="small" type="button" aria-label="increase bet units">+</button>
+      </span>
       <button id="reset" class="small">reset $1,000</button>
+    </div>
+    <div id="bj-countbar" class="bjcountbar" hidden aria-live="polite">
+      <span id="bj-count-summary">RC 0 · TC 0.0 · 6.0d · 1×</span>
+      <button id="bj-count-hide" class="small" type="button">hide (quiz)</button>
+      <button id="bj-count-tools" class="small" type="button">tools</button>
     </div>
     <button id="coach" class="coachbar" type="button" hidden aria-live="polite"></button>
     <div id="actions" class="row">
@@ -57,6 +67,7 @@
       <button id="ride" class="good" hidden>hold bet</button>
       <button id="bet3" class="primary" type="button" hidden>bet 3×</button>
       <button id="split" class="primary" type="button" hidden>split</button>
+      <button id="surrender" class="warn" type="button" hidden>surrender</button>
       <button id="next" class="primary" hidden>next hand</button>
       <button id="rebuy" class="primary" hidden>rebuy $1,000</button>
     </div>
@@ -89,7 +100,7 @@
         <div class="sbhead"><span class="slbl">pro trainer</span><span id="pro-status" class="sbhint"></span></div>
         <div class="srow2"><span class="slbl">coach mode</span>
           <div class="seg" role="group" aria-label="coach mode">
-            <button data-coach="off" class="segb">off</button><button data-coach="learn" class="segb">learn</button><button data-coach="quiz" class="segb">quiz</button>
+            <button data-coach="off" class="segb">off</button><button data-coach="learn" class="segb">learn</button><button data-coach="quiz" class="segb">quiz</button><button data-coach="count" class="segb bj-only" hidden>count</button><button data-coach="count" class="segb bj-only" hidden>count</button>
           </div>
         </div>
         <div class="srow2"><span class="slbl">turbo deal</span><button id="turbo" class="toggle" aria-pressed="false">off</button></div>
@@ -99,6 +110,11 @@
           </div>
         </div>
         <button id="open-trainer" class="primary wide">open trainer &amp; stats</button>
+        <div id="bj-settings-sec" class="bjsec" hidden>
+          <div class="sbhead"><span class="slbl">blackjack strategy tools</span><span class="sbhint">for education only</span></div>
+          <p id="bj-rules-summary" class="snote left">S17 · 3:2 · late surrender off</p>
+          <button id="open-bj-tools" class="primary wide" type="button">counting, rules &amp; bankroll guide</button>
+        </div>
         <button id="pro-toggle" class="small wide">switch to free view</button>
       </div>
       <div class="sbsec gestures">
@@ -204,6 +220,104 @@
       <p>The Strategy Coach uses exact probability math for this game's paytable. It is for learning and does not promise any outcome.</p>
       <p><b>Privacy:</b> your bankroll, settings, coach mode and trainer stats are stored only in this browser (localStorage). Nothing is sent to a server. The CSV export downloads straight to your device. Music plays from files on this site.</p>
       <button id="terms-ok" class="primary wide">close</button>
+    </div>
+  </div>
+
+  
+  <div id="bj-tools" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="bj-tools-title">
+    <div class="sheet settings-sheet bjtools-sheet">
+      <div class="mhead"><h2 id="bj-tools-title">Blackjack Strategy Tools</h2><button id="bj-tools-close" class="small" type="button">close</button></div>
+      <p class="bj-edu-badge">For education only · play money only</p>
+      <div class="seg bjtabs" role="tablist" aria-label="blackjack strategy sections">
+        <button data-bjtab="counting" class="segb sel" type="button" role="tab" aria-selected="true">counting</button>
+        <button data-bjtab="rules" class="segb" type="button" role="tab" aria-selected="false">rules</button>
+        <button data-bjtab="bankroll" class="segb" type="button" role="tab" aria-selected="false">bankroll</button>
+      </div>
+
+      <div id="bjtab-counting" class="bjtab-pane">
+        <div class="srow2"><span class="slbl">hi-lo counting mode</span><button id="bj-count-toggle" class="toggle" type="button" aria-pressed="false">off</button></div>
+        <div class="srow2"><span class="slbl">hide count (quiz)</span><button id="bj-hide-toggle" class="toggle" type="button" aria-pressed="false">shown</button></div>
+        <div class="tstats bjstats">
+          <div class="tstat"><span>running count</span><b id="bj-rc">0</b></div>
+          <div class="tstat"><span>true count</span><b id="bj-tc">0.0</b></div>
+          <div class="tstat"><span>decks left</span><b id="bj-decks">6.0</b></div>
+          <div class="tstat"><span>suggested spread</span><b id="bj-suggest">1× ($25)</b></div>
+        </div>
+        <div class="srow2">
+          <span class="slbl">bet units (1–8×)</span>
+          <div class="bjstepper">
+            <button id="bj-m-down" class="small" type="button">−</button>
+            <b id="bj-m-val">1× ($25)</b>
+            <button id="bj-m-up" class="small" type="button">+</button>
+            <button id="bj-m-match" class="small" type="button">match</button>
+          </div>
+        </div>
+        <div class="sbsec bjquizbox">
+          <div class="sbhead"><span class="slbl">count quiz check</span><span id="bj-q-acc" class="sbhint">0/0</span></div>
+          <p class="snote left">hide the count, play a hand, then enter your running count and true count below between hands.</p>
+          <div class="srow2">
+            <span class="slbl">your running count</span>
+            <div class="bjstepper">
+              <button id="bj-qrc-down" class="small" type="button">−</button>
+              <b id="bj-qrc-val">0</b>
+              <button id="bj-qrc-up" class="small" type="button">+</button>
+            </div>
+          </div>
+          <div class="srow2">
+            <span class="slbl">your true count</span>
+            <div class="bjstepper">
+              <button id="bj-qtc-down" class="small" type="button">−</button>
+              <b id="bj-qtc-val">0.0</b>
+              <button id="bj-qtc-up" class="small" type="button">+</button>
+            </div>
+          </div>
+          <button id="bj-q-check" class="primary wide" type="button">check count</button>
+          <p id="bj-q-result" class="snote left" aria-live="polite"></p>
+        </div>
+        <p id="bj-edu-note" class="snote left bjedunote"></p>
+      </div>
+
+      <div id="bjtab-rules" class="bjtab-pane" hidden>
+        <p id="bj-rules-lock" class="snote left" hidden>finish the current hand to change table rules.</p>
+        <div class="srow2">
+          <span class="slbl">dealer soft 17</span>
+          <div class="seg" role="group" aria-label="dealer soft 17 rule">
+            <button id="bj-rule-s17" class="segb sel" type="button">S17 stands</button>
+            <button id="bj-rule-h17" class="segb" type="button">H17 hits</button>
+          </div>
+        </div>
+        <p id="bj-exp-soft17" class="snote left"></p>
+        <div class="srow2">
+          <span class="slbl">natural blackjack</span>
+          <div class="seg" role="group" aria-label="natural blackjack payout">
+            <button id="bj-rule-32" class="segb sel" type="button">3:2</button>
+            <button id="bj-rule-65" class="segb" type="button">6:5</button>
+          </div>
+        </div>
+        <p id="bj-exp-payout" class="snote left"></p>
+        <div class="srow2">
+          <span class="slbl">late surrender</span>
+          <div class="seg" role="group" aria-label="late surrender rule">
+            <button id="bj-rule-suroff" class="segb sel" type="button">off</button>
+            <button id="bj-rule-suron" class="segb" type="button">on</button>
+          </div>
+        </div>
+        <p id="bj-exp-surrender" class="snote left"></p>
+        <p class="snote left">Double after split (DAS) is enabled. Rules are saved on this device and apply to the paytable, coach, and payouts.</p>
+      </div>
+
+      <div id="bjtab-bankroll" class="bjtab-pane" hidden>
+        <p class="snote left"><b>Responsible limits &amp; variance guide (estimate)</b></p>
+        <div class="tstats bjstats">
+          <div class="tstat"><span>current bankroll</span><b id="bj-br-now">$1,000</b></div>
+          <div class="tstat"><span>est. base unit (1/200)</span><b id="bj-br-unit">$5</b></div>
+          <div class="tstat"><span>1–8× spread range</span><b id="bj-br-spread">$5 – $40</b></div>
+          <div class="tstat"><span>est. 100-hand 1-SD swing</span><b id="bj-br-swing">±$58</b></div>
+        </div>
+        <p id="bj-br-formula" class="snote left"></p>
+        <p id="bj-br-warn" class="snote left bjwarn" hidden></p>
+        <p id="bj-br-note" class="snote left bjedunote"></p>
+      </div>
     </div>
   </div>
 

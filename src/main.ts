@@ -16,8 +16,8 @@ import { Desert5StudGame, evaluate5 } from './modes/desert5Stud';
 import { evaluateDesert5Stud, sChoiceLabel, type SCoachEval, type SChoice } from './modes/desert5StudCoach';
 import { JacksOrBetterGame, classifyHand, VP_NAMES, payoutCoins, type VPRank as VPRankName } from './modes/jacksOrBetter';
 import { evaluateJacksOrBetter, maskLabel, type VPCoachEval } from './modes/jacksOrBetterCoach';
-import { DesertBlackjackGame, scoreHand, type BJPhase } from './modes/desertBlackjack';
-import { evaluateDesertBlackjack, bjChoiceLabel, type BJCoachEval, type BJChoice } from './modes/desertBlackjackCoach';
+import { DesertBlackjackGame, scoreHand, estimateBankrollGuide, BJ_EDUCATION_LABEL, BJ_EDUCATIONAL_NOTE, BJ_RULE_EXPLANATIONS, BJ_BANKROLL_NOTE, type BJPhase, type BJRules } from './modes/desertBlackjack';
+import { evaluateDesertBlackjack, bjChoiceLabel, gradeCountQuiz, type BJCoachEval, type BJChoice, type CountQuizGrade } from './modes/desertBlackjackCoach';
 import { loadTableConfig, loadBrandImage, allowedReadyModes, DEFAULT_API_BASE, type TableConfig } from './branding';
 import { resolveLicense, licenseEnforced } from './license';
 import { evaluateBet1, evaluateBet2, gradeDecision, emptyStats, recordDecision, accuracyPct, historyCsv, money2, cardText, type CoachEval, type CoachMode, type Choice, type DecisionRecord, type SessionStats } from './coach';
@@ -892,7 +892,7 @@ boardFrame.scale.setScalar(0.74);
 (boardFrame.material as THREE.MeshStandardMaterial).color.set('#6e3a22');
 scene.add(boardFrame);
 
-type Action = 'split' | 'hold0' | 'hold1' | 'hold2' | 'hold3' | 'hold4' | 'bet3' | 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset' | 'vrSettings' | 'vrSideBets' | 'vrCoach' | `side:${string}`;
+type Action = 'split' | 'surrender' | 'vrBjTools' | 'hold0' | 'hold1' | 'hold2' | 'hold3' | 'hold4' | 'bet3' | 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset' | 'vrSettings' | 'vrSideBets' | 'vrCoach' | `side:${string}`;
 interface Btn3D { action: Action; mesh: THREE.Mesh; label: string; style: ButtonStyle; active: boolean; enabled: boolean }
 const buttons: Btn3D[] = [];
 const buttonRoot = new THREE.Group();
@@ -1303,6 +1303,8 @@ function act(a: Action) {
     case 'vrSettings': if (panelOpen && panelTab === 'settings') closePanel(); else openPanel('settings'); refresh(); break;
     case 'bet3': if (isBJ()) bjDecide('double'); else if (isDH()) decideHoldem('bet3'); break;
     case 'split': if (isBJ()) bjDecide('split'); break;
+    case 'surrender': if (isBJ()) bjDecide('surrender'); break;
+    case 'vrBjTools': if (isBJ()) { if (panelOpen && (panelTab === 'count' || panelTab === 'rules')) closePanel(); else openPanel('count'); refresh(); } break;
     case 'vrSideBets': if (isBJ()) { togglePairs(); break; } if (isVP()) { setVpCoins(vp.coins >= 5 ? 1 : vp.coins + 1); break; } if (isDS()) { toggleBonus(); break; } if (isDH()) { toggleTrips(); break; } if (isD3()) { toggleCactus(); break; } if (panelOpen && panelTab === 'side') closePanel(); else openPanel('side'); refresh(); break;
     case 'vrCoach': cycleCoach(); break;
     case 'hold0': case 'hold1': case 'hold2': case 'hold3': case 'hold4': toggleVpHold(Number(a.slice(4))); break;
@@ -1537,6 +1539,8 @@ function setGameMode(next: GameModeId, announce = true) {
   dsGrade = null;
   vpGrade = null;
   bjGrade = null;
+  if (!isBJ() && coachMode === 'count') { coachMode = 'learn'; lsSet(COACH_KEY, coachMode); }
+  if (!isBJ() && (panelTab === 'count' || panelTab === 'rules')) panelTab = 'settings';
   refresh();
   renderModePickers();
   renderPaytableForMode();
@@ -1596,10 +1600,14 @@ function renderPaytableForMode() {
       sheet.insertBefore(extraB, $('paytable-close'));
     }
     extraB.hidden = false;
-    extraB.innerHTML = '<h2>Desert Blackjack</h2>'
-      + '<p>Classic 6-deck blackjack against the dealer. The dealer stands on all 17s (S17). Post a Main Bet, plus the optional Sunburst Pairs side bet. You get 2 cards face up; the dealer gets 1 face up and 1 hole card face down.</p>'
+    const r = bj.rules;
+    const s17Tag = r.hitSoft17 ? 'H17' : 'S17';
+    extraB.innerHTML = '<h2>Desert Blackjack · 6-Deck ' + s17Tag + ' · ' + r.blackjackPayout + '</h2>'
+      + '<p>Classic 6-deck blackjack against the dealer. '
+      + (r.hitSoft17 ? 'The dealer hits soft 17 (H17).' : 'The dealer stands on all 17s (S17).')
+      + ' Change table rules between hands in Settings → Blackjack Strategy Tools (for education only).</p>'
       + '<table>'
-      + '<tr><td>Natural blackjack (first 2 cards = 21)</td><td>3 : 2</td></tr>'
+      + '<tr><td>Natural blackjack (first 2 cards = 21)</td><td>' + r.blackjackPayout.replace(':', ' : ') + '</td></tr>'
       + '<tr><td>You beat the dealer</td><td>1 : 1</td></tr>'
       + '<tr><td>Tie</td><td>Push (bet returned)</td></tr>'
       + '<tr><td>Both have blackjack</td><td>Push</td></tr>'
@@ -1607,8 +1615,9 @@ function renderPaytableForMode() {
       + '<tr><td>Stand</td><td>Keep your total</td></tr>'
       + '<tr><td>Double</td><td>Any 2-card hand (also after a split): double the bet, take 1 card, stand</td></tr>'
       + '<tr><td>Split</td><td>First 2 cards of equal value: 2 hands, up to 2 hands · split Aces get 1 card each · 21 after a split pays 1:1</td></tr>'
+      + '<tr><td>Late surrender</td><td>' + (r.lateSurrender ? 'Allowed on initial 2-card hand (first decision) · returns half the bet' : 'Off (optional in Rules picker)') + '</td></tr>'
       + '<tr><td>Insurance (dealer Ace up)</td><td>Half the Main Bet · pays 2 : 1 if the dealer has blackjack</td></tr>'
-      + '<tr><td>Dealer</td><td>Hits 16 or less · stands on all 17s</td></tr>'
+      + '<tr><td>Dealer</td><td>' + (r.hitSoft17 ? 'Hits 16 or less and soft 17 · stands on hard 17+' : 'Hits 16 or less · stands on all 17s') + '</td></tr>'
       + '</table>'
       + '<h3 class="sbpt">Sunburst Pairs</h3>'
       + '<p>Optional side bet on your first 2 cards. Pays when they are a pair (same rank).</p>'
@@ -1789,7 +1798,7 @@ const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
   const pv = lsGet(PRO_KEY);
   if (pv === '0') proPreview = false;
   const cm = lsGet(COACH_KEY);
-  if (cm === 'learn' || cm === 'quiz') coachMode = cm;
+  if (cm === 'learn' || cm === 'quiz' || cm === 'count') coachMode = cm;
   turbo = lsGet(TURBO_KEY) === '1';
   const bk = Number(lsGet(BANK_KEY));
   if (BANK_PRESETS.includes(bk)) startBankroll = bk;
@@ -3398,6 +3407,60 @@ const BJ_DEALER_Z = -0.16;
 const BJ_PLAYER_Z = 0.13;
 const bjSplitBtn = makeButton('split', 'SPLIT', 'gold', 0.145, 0.93, 0.38, 0.15, 0.06);
 bjSplitBtn.mesh.visible = false;
+const bjSurrenderBtn = makeButton('surrender', 'SURRENDER', 'dark', 0, 0.86, 0.48, 0.20, 0.065);
+bjSurrenderBtn.mesh.visible = false;
+const bjToolsBtn = makeButton('vrBjTools', 'BJ TOOLS', 'dark', 0.36, 0.95, 0.04, 0.17, 0.058);
+bjToolsBtn.mesh.visible = false;
+
+// Desert Blackjack strategy tools state (persisted rules + count quiz accuracy)
+const BJ_RULES_KEY = 'mnp-bj-rules-v1';
+const BJ_COUNT_QUIZ_KEY = 'mnp-bj-countquiz-v1';
+let bjToolsTab: 'counting' | 'rules' | 'bankroll' = 'counting';
+let countHidden = false;
+let quizRC = 0;
+let quizTC = 0;
+let countQuizStats: { correct: number; total: number } = { correct: 0, total: 0 };
+let lastCountGrade: CountQuizGrade | null = null;
+{
+  try {
+    const savedRules = JSON.parse(lsGet(BJ_RULES_KEY) ?? 'null');
+    if (savedRules && typeof savedRules === 'object') bj.setRules(savedRules as Partial<BJRules>);
+  } catch { /* ignore */ }
+  try {
+    const cq = JSON.parse(lsGet(BJ_COUNT_QUIZ_KEY) ?? 'null');
+    if (cq && typeof cq.correct === 'number' && typeof cq.total === 'number') countQuizStats = { correct: cq.correct, total: cq.total };
+  } catch { /* ignore */ }
+}
+function saveBjRules() { lsSet(BJ_RULES_KEY, JSON.stringify(bj.rules)); }
+function saveCountQuizStats() { lsSet(BJ_COUNT_QUIZ_KEY, JSON.stringify(countQuizStats)); }
+function setBjRules(partial: Partial<BJRules>) {
+  if (busy || (bj.phase !== 'betting' && bj.phase !== 'showdown')) return;
+  if (bj.setRules(partial)) {
+    saveBjRules();
+    bjCoachCache = null;
+    renderPaytableForMode();
+    sfx.click();
+    refresh();
+  }
+}
+function stepBjUnits(delta: number) {
+  if (busy || (bj.phase !== 'betting' && bj.phase !== 'showdown')) return;
+  if (bj.stepBetUnits(delta)) { sfx.chip(); refresh(); }
+}
+function matchBjSpread() {
+  if (busy || (bj.phase !== 'betting' && bj.phase !== 'showdown')) return;
+  if (bj.setBetUnits(bj.suggestedUnits)) { sfx.chip(); refresh(); }
+}
+function submitCountQuiz() {
+  const g = gradeCountQuiz(quizRC, quizTC, bj.runningCount, bj.trueCount);
+  lastCountGrade = g;
+  countQuizStats.total++;
+  if (g.ok) countQuizStats.correct++;
+  saveCountQuizStats();
+  sfx.click();
+  refreshBjToolsUi();
+  drawPanel();
+}
 const bjActiveRing = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.112, 40), new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.95, side: THREE.DoubleSide }));
 bjActiveRing.rotation.x = -Math.PI / 2;
 bjActiveRing.visible = false;
@@ -3591,7 +3654,7 @@ function afterBjAction() {
   });
 }
 
-type BJAct = 'hit' | 'stand' | 'double' | 'split' | 'insurance' | 'no-insurance';
+type BJAct = 'hit' | 'stand' | 'double' | 'split' | 'surrender' | 'insurance' | 'no-insurance';
 function bjDecide(choice: BJAct) {
   if (busy) return;
   if (performance.now() < decisionLockUntil) { decisionLocks++; return; }
@@ -3610,6 +3673,7 @@ function bjDecide(choice: BJAct) {
   else if (choice === 'stand' && bj.canStand) { gradeBjDecision('stand'); ok = bj.stand(); }
   else if (choice === 'double' && bj.canDouble) { gradeBjDecision('double'); ok = bj.double(); }
   else if (choice === 'split' && bj.canSplit) { gradeBjDecision('split'); ok = bj.split(); }
+  else if (choice === 'surrender' && bj.canSurrender) { gradeBjDecision('surrender'); ok = bj.surrender(); }
   if (!ok) { refresh(); return; }
   if (choice === 'hit' || choice === 'stand') sfx.card(); else sfx.chip();
   afterBjAction();
@@ -3633,12 +3697,17 @@ let bjGrade: DecisionRecord | null = null;
 let bjCoachCache: { sig: string; ev: BJCoachEval } | null = null;
 function currentBJCoachEval(): BJCoachEval | null {
   if (!isBJ() || busy || !bj.dealerUp) return null;
-  if (bj.phase === 'insurance') return evaluateDesertBlackjack({ cards: bj.hands[0].cards, dealerUp: bj.dealerUp, canDouble: false, canSplit: false, insurance: true });
+  const counting = coachMode === 'count' && proUnlocked();
+  const tc = bj.trueCountExact;
+  const rKey = (bj.rules.hitSoft17 ? 'H' : 'S') + bj.rules.blackjackPayout + (bj.rules.lateSurrender ? 'L' : 'N');
+  if (bj.phase === 'insurance') {
+    return evaluateDesertBlackjack({ cards: bj.hands[0].cards, dealerUp: bj.dealerUp, canDouble: false, canSplit: false, canSurrender: false, insurance: true, rules: bj.rules, counting, trueCount: tc });
+  }
   const h = bj.hand;
   if (!h || h.done) return null;
-  const sig = h.cards.map(cardText).join('') + '|' + cardText(bj.dealerUp) + '|' + (bj.canDouble ? 1 : 0) + (bj.canSplit ? 1 : 0);
+  const sig = h.cards.map(cardText).join('') + '|' + cardText(bj.dealerUp) + '|' + (bj.canDouble ? 1 : 0) + (bj.canSplit ? 1 : 0) + (bj.canSurrender ? 1 : 0) + '|' + rKey + '|' + (counting ? tc.toFixed(2) : 'b');
   if (bjCoachCache && bjCoachCache.sig === sig) return bjCoachCache.ev;
-  const ev = evaluateDesertBlackjack({ cards: h.cards, dealerUp: bj.dealerUp, canDouble: bj.canDouble, canSplit: bj.canSplit });
+  const ev = evaluateDesertBlackjack({ cards: h.cards, dealerUp: bj.dealerUp, canDouble: bj.canDouble, canSplit: bj.canSplit, canSurrender: bj.canSurrender, rules: bj.rules, counting, trueCount: tc });
   bjCoachCache = { sig, ev };
   return ev;
 }
@@ -3665,23 +3734,44 @@ function bjGradeText(g: DecisionRecord): string {
   return '✗ Mistake · optimal was ' + bjChoiceLabel(g.optimal);
 }
 // which HUD / VR button carries each choice
-function bjButtonFor(c: BJChoice | string): 'ride' | 'pull' | 'bet3' | 'split' {
+function bjButtonFor(c: BJChoice | string): 'ride' | 'pull' | 'bet3' | 'split' | 'surrender' {
   if (c === 'hit' || c === 'insurance') return 'ride';
   if (c === 'stand' || c === 'no-insurance') return 'pull';
   if (c === 'double') return 'bet3';
+  if (c === 'surrender') return 'surrender';
   return 'split';
 }
 
+const fmtSigned = (n: number, dec = 0) => (n > 0 ? '+' : '') + (dec ? n.toFixed(dec) : String(n));
+
 function updateBJCoachHud() {
   const bar = $('coach') as HTMLButtonElement;
-  for (const id of ['pull', 'ride', 'bet3', 'split']) $(id)?.classList.remove('coach-hint');
+  for (const id of ['pull', 'ride', 'bet3', 'split', 'surrender']) $(id)?.classList.remove('coach-hint');
   const deciding = bj.deciding && !busy;
+  const countingOn = coachOn() && coachMode === 'count';
+  const countBar = $('bj-countbar');
+  countBar.hidden = !countingOn;
+  if (countingOn) {
+    const sum = $('bj-count-summary');
+    const hideBtn = $('bj-count-hide');
+    if (countHidden) {
+      sum.textContent = 'Count hidden (quiz) · ' + bj.decksRemaining.toFixed(1) + 'd left';
+      hideBtn.textContent = 'show';
+    } else {
+      sum.textContent = 'RC ' + fmtSigned(bj.runningCount) + ' · TC ' + fmtSigned(bj.trueCount, 1) + ' · ' + bj.decksRemaining.toFixed(1) + 'd · ' + bj.suggestedUnits + '× (' + money(bj.unit * bj.suggestedUnits) + ')';
+      hideBtn.textContent = 'hide (quiz)';
+    }
+  }
   let text = '', cls = '';
-  if (coachOn() && coachMode === 'learn' && deciding) {
+  if (coachOn() && (coachMode === 'learn' || coachMode === 'count') && deciding) {
     const ev = currentBJCoachEval();
     if (ev) {
-      text = bjLearnText(ev);
-      $(bjButtonFor(ev.optimal))?.classList.add('coach-hint');
+      if (coachMode === 'count' && countHidden) {
+        text = 'Count Quiz: count hidden · play your hand, then check count in Tools';
+      } else {
+        text = (ev.deviation ? 'Hi-Lo Deviation: ' + bjChoiceLabel(ev.optimal) + ' · ' + ev.reason : bjLearnText(ev));
+        $(bjButtonFor(ev.optimal))?.classList.add('coach-hint');
+      }
     }
   } else if (coachOn() && coachMode === 'quiz') {
     if (bjGrade && (deciding || bj.phase === 'showdown' || busy)) { text = bjGradeText(bjGrade); cls = 'quiz ' + (bjGrade.grade === 'optimal' ? 'good' : 'bad'); }
@@ -3697,6 +3787,14 @@ function bjCoachBoardLine(): string {
   if (!coachOn() || !inVr()) return '';
   const deciding = bj.deciding && !busy;
   if (coachMode === 'learn' && deciding) { const ev = currentBJCoachEval(); return ev ? bjLearnText(ev).toUpperCase() : ''; }
+  if (coachMode === 'count') {
+    if (countHidden) return 'COUNT HIDDEN (QUIZ) · TAP BJ TOOLS TO CHECK COUNT';
+    if (deciding) {
+      const ev = currentBJCoachEval();
+      if (ev) return ((ev.deviation ? 'DEVIATION ' : 'COUNT ') + bjChoiceLabel(ev.optimal) + ' · ' + ev.reason + ' · TC ' + fmtSigned(bj.trueCount, 1)).toUpperCase();
+    }
+    return ('HI-LO RC ' + fmtSigned(bj.runningCount) + ' · TC ' + fmtSigned(bj.trueCount, 1) + ' · ' + bj.decksRemaining.toFixed(1) + 'D · SPREAD ' + bj.suggestedUnits + 'X').toUpperCase();
+  }
   if (coachMode === 'quiz') {
     if (bjGrade && (deciding || bj.phase === 'showdown')) return ('QUIZ ' + bjGradeText(bjGrade)).toUpperCase();
     if (deciding) return 'QUIZ: CHOOSE YOUR PLAY, GRADE SHOWS AFTER YOU CHOOSE';
@@ -3753,15 +3851,21 @@ function updatePairsPill(showBetting: boolean) {
   box.appendChild(b);
 }
 
-const BJ_BOARD_ROWS: [string, string][] = [
-  ['Natural blackjack', '3 : 2'],
-  ['Winning hand', '1 : 1'],
-  ['Insurance', '2 : 1'],
-  ['Dealer stands', 'all 17s'],
-  ['Sunburst: Suited Pair', '25 : 1'],
-  ['Sunburst: Same-Color Pair', '12 : 1'],
-  ['Sunburst: Mixed-Color Pair', '6 : 1'],
-];
+function bjBoardRows(): [string, string][] {
+  const rows: [string, string][] = [
+    ['Natural blackjack', bj.rules.blackjackPayout.replace(':', ' : ')],
+    ['Winning hand', '1 : 1'],
+    ['Insurance', '2 : 1'],
+    [bj.rules.hitSoft17 ? 'Dealer rule (H17)' : 'Dealer rule (S17)', bj.rules.hitSoft17 ? 'hits soft 17' : 'stands all 17s'],
+  ];
+  if (bj.rules.lateSurrender) rows.push(['Late surrender', 'half bet back']);
+  rows.push(
+    ['Sunburst: Suited Pair', '25 : 1'],
+    ['Sunburst: Same-Color Pair', '12 : 1'],
+    ['Sunburst: Mixed-Color Pair', '6 : 1'],
+  );
+  return rows;
+}
 
 function refreshBj() {
   const p = bj.phase;
@@ -3793,16 +3897,24 @@ function refreshBj() {
   dealBtn.hidden = !betting || rebuyNeeded;
   dealBtn.textContent = 'deal ' + money(bj.dealCost);
   dealBtn.disabled = busy || !bj.canDeal;
-  const pullBtn = $('pull') as HTMLButtonElement, rideBtn = $('ride') as HTMLButtonElement, bet3Btn = $('bet3') as HTMLButtonElement, splitBtn = $('split') as HTMLButtonElement;
+  const pullBtn = $('pull') as HTMLButtonElement, rideBtn = $('ride') as HTMLButtonElement, bet3Btn = $('bet3') as HTMLButtonElement, splitBtn = $('split') as HTMLButtonElement, surBtn = $('surrender') as HTMLButtonElement;
   pullBtn.hidden = !deciding; rideBtn.hidden = !deciding;
   bet3Btn.hidden = !playing || !bj.canDouble;
   splitBtn.hidden = !playing || !bj.canSplit;
+  surBtn.hidden = !playing || !bj.canSurrender;
   pullBtn.disabled = busy; rideBtn.disabled = busy;
   bet3Btn.disabled = busy || !bj.canDouble; splitBtn.disabled = busy || !bj.canSplit;
+  surBtn.disabled = busy || !bj.canSurrender;
   rideBtn.textContent = ins ? 'insurance ' + money(bj.bet / 2) : 'hit';
   pullBtn.textContent = ins ? 'no insurance' : 'stand';
   bet3Btn.textContent = 'double';
   splitBtn.textContent = 'split';
+  surBtn.textContent = 'surrender';
+  const showSpread = (coachOn() && coachMode === 'count') || bj.betUnits > 1;
+  $('bj-spread').hidden = !showSpread;
+  $('bj-spread-val').textContent = bj.betUnits + '×';
+  ($('bj-spread-down') as HTMLButtonElement).disabled = !betting || busy || bj.betUnits <= 1;
+  ($('bj-spread-up') as HTMLButtonElement).disabled = !betting || busy || bj.betUnits >= 8;
   rideBtn.disabled = busy || (ins && !bj.canInsure);
   const nextBtn = $('next') as HTMLButtonElement, rebuyBtn = $('rebuy') as HTMLButtonElement;
   nextBtn.hidden = !show || rebuyNeeded || busy;
@@ -3838,6 +3950,8 @@ function refreshBj() {
       case 'ride': refreshButton(b, ins ? 'INSURANCE ' + money(bj.bet / 2) : 'HIT', deciding, !busy && (!ins || bj.canInsure)); break;
       case 'bet3': refreshButton(b, 'DOUBLE', playing && bj.canDouble, !busy && bj.canDouble); break;
       case 'split': refreshButton(b, 'SPLIT', playing && bj.canSplit, !busy && bj.canSplit); break;
+      case 'surrender': refreshButton(b, 'SURRENDER', playing && bj.canSurrender, !busy && bj.canSurrender); break;
+      case 'vrBjTools': refreshButton(b, 'BJ TOOLS', vr, true, panelOpen && (panelTab === 'count' || panelTab === 'rules')); break;
       case 'next': refreshButton(b, 'NEXT HAND', show && !rebuyNeeded && !busy); break;
       case 'rebuy': refreshButton(b, 'REBUY ' + money(startBankroll), rebuyNeeded && !busy); break;
       case 'vrSettings': refreshButton(b, 'SETTINGS', vr, true, panelOpen && panelTab === 'settings'); break;
@@ -3870,9 +3984,10 @@ function refreshBj() {
   }
   if (rebuyNeeded && betting) { head = 'OUT OF CHIPS'; detail = 'press rebuy'; }
   else if (betting && !bj.canDeal) { head = 'NOT ENOUGH CHIPS FOR THE BET'; detail = 'lower the chip or reset chips'; }
-  board.draw(head, detail, highlight, 'DESERT BLACKJACK  ·  6 DECKS  ·  S17', BJ_BOARD_ROWS);
+  board.draw(head, detail, highlight, 'DESERT BLACKJACK  ·  6 DECKS  ·  S17', bjBoardRows());
   updateCoachStrip(bjCoachBoardLine());
   updateBJCoachHud();
+  refreshBjToolsUi();
   banner.hidden = true;
   updateBjTray();
   renderModePickers();
@@ -3887,7 +4002,17 @@ function placeBet3Button() {
 
 function refresh() {
   placeBet3Button();
-  if (!isBJ()) { bjSplitBtn.mesh.visible = false; const sb = document.getElementById('split'); if (sb) sb.hidden = true; }
+  if (!isBJ()) {
+    bjSplitBtn.mesh.visible = false;
+    bjSurrenderBtn.mesh.visible = false;
+    bjToolsBtn.mesh.visible = false;
+    const sb = document.getElementById('split'); if (sb) sb.hidden = true;
+    const sur = document.getElementById('surrender'); if (sur) sur.hidden = true;
+    const sp = document.getElementById('bj-spread'); if (sp) sp.hidden = true;
+    const cb = document.getElementById('bj-countbar'); if (cb) cb.hidden = true;
+    for (const el of document.querySelectorAll<HTMLElement>('.bj-only')) el.hidden = true;
+    const bs = document.getElementById('bj-settings-sec'); if (bs) bs.hidden = true;
+  }
   if (isBJ()) { refreshBj(); return; }
   if (isVP()) { refreshVp(); return; }
   if (isDS()) { refreshStud(); return; }
@@ -4271,6 +4396,120 @@ $('pull').addEventListener('click', () => act('pull'));
 $('ride').addEventListener('click', () => act('ride'));
 $('bet3').addEventListener('click', () => act('bet3'));
 $('split').addEventListener('click', () => act('split'));
+$('surrender').addEventListener('click', () => act('surrender'));
+$('bj-spread-down').addEventListener('click', () => { sfx.unlock(); stepBjUnits(-1); });
+$('bj-spread-up').addEventListener('click', () => { sfx.unlock(); stepBjUnits(1); });
+$('bj-count-hide').addEventListener('click', () => { sfx.unlock(); countHidden = !countHidden; refresh(); });
+$('bj-count-tools').addEventListener('click', () => { sfx.unlock(); openBjTools('counting'); });
+$('open-bj-tools').addEventListener('click', () => { sfx.unlock(); openBjTools('counting'); });
+$('bj-tools-close').addEventListener('click', () => { sfx.unlock(); closeBjTools(); });
+$('bj-tools').addEventListener('click', (e) => { if (e.target === $('bj-tools')) closeBjTools(); });
+for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-bjtab]')) {
+  b.addEventListener('click', () => { sfx.unlock(); bjToolsTab = b.dataset.bjtab as 'counting' | 'rules' | 'bankroll'; refreshBjToolsUi(); });
+}
+$('bj-count-toggle').addEventListener('click', () => { sfx.unlock(); setCoachMode(coachMode === 'count' ? 'off' : 'count'); });
+$('bj-hide-toggle').addEventListener('click', () => { sfx.unlock(); countHidden = !countHidden; sfx.click(); refresh(); });
+$('bj-m-down').addEventListener('click', () => { sfx.unlock(); stepBjUnits(-1); });
+$('bj-m-up').addEventListener('click', () => { sfx.unlock(); stepBjUnits(1); });
+$('bj-m-match').addEventListener('click', () => { sfx.unlock(); matchBjSpread(); });
+$('bj-qrc-down').addEventListener('click', () => { sfx.unlock(); quizRC--; refreshBjToolsUi(); });
+$('bj-qrc-up').addEventListener('click', () => { sfx.unlock(); quizRC++; refreshBjToolsUi(); });
+$('bj-qtc-down').addEventListener('click', () => { sfx.unlock(); quizTC = Math.round((quizTC - 0.5) * 2) / 2; refreshBjToolsUi(); });
+$('bj-qtc-up').addEventListener('click', () => { sfx.unlock(); quizTC = Math.round((quizTC + 0.5) * 2) / 2; refreshBjToolsUi(); });
+$('bj-q-check').addEventListener('click', () => { sfx.unlock(); submitCountQuiz(); });
+$('bj-rule-s17').addEventListener('click', () => { sfx.unlock(); setBjRules({ hitSoft17: false }); });
+$('bj-rule-h17').addEventListener('click', () => { sfx.unlock(); setBjRules({ hitSoft17: true }); });
+$('bj-rule-32').addEventListener('click', () => { sfx.unlock(); setBjRules({ blackjackPayout: '3:2' }); });
+$('bj-rule-65').addEventListener('click', () => { sfx.unlock(); setBjRules({ blackjackPayout: '6:5' }); });
+$('bj-rule-suroff').addEventListener('click', () => { sfx.unlock(); setBjRules({ lateSurrender: false }); });
+$('bj-rule-suron').addEventListener('click', () => { sfx.unlock(); setBjRules({ lateSurrender: true }); });
+
+function openBjTools(tab: 'counting' | 'rules' | 'bankroll' = 'counting') {
+  sheetReturn = $('settings').hidden ? null : 'settings';
+  closeSheets();
+  bjToolsTab = tab;
+  $('bj-tools').hidden = false;
+  refreshBjToolsUi();
+}
+function closeBjTools() {
+  $('bj-tools').hidden = true;
+  if (sheetReturn === 'settings') openSettings();
+  sheetReturn = null;
+}
+function refreshBjToolsUi() {
+  const bjMode = isBJ();
+  for (const el of document.querySelectorAll<HTMLElement>('.bj-only')) el.hidden = !bjMode;
+  $('bj-settings-sec').hidden = !bjMode;
+  if (!bjMode) return;
+  const r = bj.rules;
+  $('bj-rules-summary').textContent = (r.hitSoft17 ? 'H17 (hits soft 17)' : 'S17 (stands all 17s)') + ' · ' + r.blackjackPayout + ' · late surrender ' + (r.lateSurrender ? 'on' : 'off');
+  if ($('bj-tools').hidden) return;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('button[data-bjtab]')) {
+    const active = b.dataset.bjtab === bjToolsTab;
+    b.classList.toggle('sel', active);
+    b.setAttribute('aria-selected', String(active));
+  }
+  $('bjtab-counting').hidden = bjToolsTab !== 'counting';
+  $('bjtab-rules').hidden = bjToolsTab !== 'rules';
+  $('bjtab-bankroll').hidden = bjToolsTab !== 'bankroll';
+
+  const locked = !proUnlocked();
+  const countOn = !locked && coachMode === 'count';
+  const ct = $('bj-count-toggle');
+  ct.textContent = countOn ? 'on' : locked ? 'pro' : 'off';
+  ct.setAttribute('aria-pressed', String(countOn));
+  ct.classList.toggle('sel', countOn);
+  const ht = $('bj-hide-toggle');
+  ht.textContent = countHidden ? 'hidden' : 'shown';
+  ht.setAttribute('aria-pressed', String(countHidden));
+  ht.classList.toggle('sel', countHidden);
+
+  $('bj-rc').textContent = countHidden ? '—' : fmtSigned(bj.runningCount);
+  $('bj-tc').textContent = countHidden ? '—' : fmtSigned(bj.trueCount, 1);
+  $('bj-decks').textContent = bj.decksRemaining.toFixed(1);
+  $('bj-suggest').textContent = countHidden ? '—' : bj.suggestedUnits + '× (' + money(bj.unit * bj.suggestedUnits) + ')';
+  $('bj-m-val').textContent = bj.betUnits + '× (' + money(bj.mainBet) + ')';
+  const canBetEdit = (bj.phase === 'betting' || bj.phase === 'showdown') && !busy;
+  ($('bj-m-down') as HTMLButtonElement).disabled = !canBetEdit || bj.betUnits <= 1;
+  ($('bj-m-up') as HTMLButtonElement).disabled = !canBetEdit || bj.betUnits >= 8;
+  ($('bj-m-match') as HTMLButtonElement).disabled = !canBetEdit || countHidden;
+
+  $('bj-qrc-val').textContent = fmtSigned(quizRC);
+  $('bj-qtc-val').textContent = fmtSigned(quizTC, 1);
+  const qPct = countQuizStats.total ? Math.round((countQuizStats.correct / countQuizStats.total) * 100) + '% ' : '';
+  $('bj-q-acc').textContent = qPct + '(' + countQuizStats.correct + '/' + countQuizStats.total + ')';
+  $('bj-q-result').textContent = lastCountGrade ? lastCountGrade.text : '';
+  $('bj-edu-note').textContent = BJ_EDUCATIONAL_NOTE;
+
+  // Rules tab
+  const rulesEditable = (bj.phase === 'betting' || bj.phase === 'showdown') && !busy;
+  $('bj-rules-lock').hidden = rulesEditable;
+  for (const [id, on] of [
+    ['bj-rule-s17', !r.hitSoft17], ['bj-rule-h17', r.hitSoft17],
+    ['bj-rule-32', r.blackjackPayout === '3:2'], ['bj-rule-65', r.blackjackPayout === '6:5'],
+    ['bj-rule-suroff', !r.lateSurrender], ['bj-rule-suron', r.lateSurrender],
+  ] as [string, boolean][]) {
+    const btn = $(id) as HTMLButtonElement;
+    btn.classList.toggle('sel', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.disabled = !rulesEditable;
+  }
+  $('bj-exp-soft17').textContent = BJ_RULE_EXPLANATIONS.soft17;
+  $('bj-exp-payout').textContent = BJ_RULE_EXPLANATIONS.payout;
+  $('bj-exp-surrender').textContent = BJ_RULE_EXPLANATIONS.surrender;
+
+  // Bankroll tab
+  const g = estimateBankrollGuide(bj.bankroll);
+  $('bj-br-now').textContent = money(g.bankroll);
+  $('bj-br-unit').textContent = money(g.recommendedUnit) + ' (chip ' + money(g.playableChip) + ')';
+  $('bj-br-spread').textContent = money(g.recommendedUnit) + ' – ' + money(g.maxSpreadBet);
+  $('bj-br-swing').textContent = '±' + money(g.est100HandSwing);
+  $('bj-br-formula').textContent = g.formulaNote;
+  const warn = $('bj-br-warn');
+  warn.hidden = !g.underfundedForMinChip;
+  warn.textContent = g.underfundedForMinChip ? 'Note: below $1,000, even a $5 chip is larger than 1/200 of bankroll, so variance is higher.' : '';
+  $('bj-br-note').textContent = BJ_BANKROLL_NOTE;
+}
 $('next').addEventListener('click', () => act('next'));
 $('rebuy').addEventListener('click', () => act('rebuy'));
 $('reset').addEventListener('click', () => { sfx.unlock(); resetBankroll(); });
@@ -4289,7 +4528,7 @@ let playerGenre = 'All';
 let playerQuery = '';
 function openSettings() { $('player').hidden = true; $('settings').hidden = false; renderSideBetToggles(); updateMusicHud(); }
 function openPlayer() { $('settings').hidden = true; $('player').hidden = false; renderTrackList(); updateMusicHud(); }
-function closeSheets() { $('settings').hidden = true; $('player').hidden = true; $('trainer').hidden = true; $('upgrade').hidden = true; $('terms').hidden = true; }
+function closeSheets() { $('settings').hidden = true; $('player').hidden = true; $('trainer').hidden = true; $('upgrade').hidden = true; $('terms').hidden = true; $('bj-tools').hidden = true; }
 function matchesTrack(i: number) {
   const t = TRACKS[i];
   if (playerGenre !== 'All' && t.genre !== playerGenre) return false;
@@ -4574,7 +4813,7 @@ function layoutSidePads(live: SideBetId[]) {
 }
 
 // ----- floating VR Control Panel (one canvas texture = 1 draw call) -----
-type PanelTab = 'music' | 'side' | 'settings';
+type PanelTab = 'music' | 'side' | 'settings' | 'count' | 'rules';
 let panelOpen = false;
 let panelTab: PanelTab = 'music';
 const PANEL_W = 1280, PANEL_H = 860;
@@ -4618,7 +4857,7 @@ function panelButton(ctx: CanvasRenderingContext2D, id: string, x: number, y: nu
 function drawPanel(force = false) {
   if (!panelOpen) return;
   const ms = music.state();
-  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn, ds.phase, ds.bonusOn, vp.phase, vp.coins, vp.holdMask, bj.phase, bj.pairsOn]);
+  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn, ds.phase, ds.bonusOn, vp.phase, vp.coins, vp.holdMask, bj.phase, bj.pairsOn, bj.betUnits, bj.runningCount, bj.seenCards, bj.rules, bj.bankroll, countHidden, quizRC, quizTC, countQuizStats, lastCountGrade?.text]);
   if (!force && sig === panelSig) return;
   panelSig = sig;
   panelRegions = [];
@@ -4633,8 +4872,12 @@ function drawPanel(force = false) {
   ctx.fillText('MESA NIGHTS CONTROLS', 44, 66);
   panelButton(ctx, 'close', PANEL_W - 230, 26, 190, 80, 'CLOSE', { style: 'red', font: 44 });
 
-  const tabs: [PanelTab, string][] = [['music', 'MUSIC'], ['side', 'SIDE BETS'], ['settings', 'SETTINGS']];
-  tabs.forEach(([t, label], i) => panelButton(ctx, 'tab:' + t, 44 + i * 400, 126, 380, 86, label, { active: panelTab === t, font: 48 }));
+  const tabs: [PanelTab, string][] = isBJ()
+    ? [['music', 'MUSIC'], ['count', 'COUNT'], ['rules', 'RULES'], ['settings', 'SETTINGS']]
+    : [['music', 'MUSIC'], ['side', 'SIDE BETS'], ['settings', 'SETTINGS']];
+  const tabGap = 18;
+  const tabW = Math.floor((PANEL_W - 88 - tabGap * (tabs.length - 1)) / tabs.length);
+  tabs.forEach(([t, label], i) => panelButton(ctx, 'tab:' + t, 44 + i * (tabW + tabGap), 126, tabW, 86, label, { active: panelTab === t, font: tabs.length === 4 ? 40 : 48 }));
 
   if (panelTab === 'music') {
     ctx.fillStyle = '#0b2a2b';
@@ -4660,6 +4903,100 @@ function drawPanel(force = false) {
     ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 44px Arial, sans-serif';
     ctx.fillText('GENRE', 60, 770);
     panelButton(ctx, 'genre', 300, 716, 936, 108, playerGenre.toUpperCase() + '   ▸', { font: 48 });
+  } else if (panelTab === 'count' && isBJ()) {
+    const locked = !proUnlocked();
+    const canEdit = (bj.phase === 'betting' || bj.phase === 'showdown') && !busy;
+    ctx.textAlign = 'left'; ctx.fillStyle = '#9ff0e6'; ctx.font = 'bold 30px Arial, sans-serif';
+    ctx.fillText('HI-LO CARD COUNTING · ' + BJ_EDUCATION_LABEL.toUpperCase(), 50, 242);
+    if (locked) {
+      ctx.fillStyle = '#ffffff'; ctx.font = 'bold 42px Arial, sans-serif';
+      ctx.fillText('PRO TRAINER REQUIRED FOR COUNTING MODE', 50, 340);
+    } else {
+      panelButton(ctx, 'bjCountMode', 50, 266, 340, 68, coachMode === 'count' ? 'COUNT MODE: ON' : 'COUNT MODE: OFF', { active: coachMode === 'count', font: 32 });
+      panelButton(ctx, 'bjCountHide', 410, 266, 320, 68, countHidden ? 'QUIZ: HIDDEN' : 'COUNT: SHOWN', { active: countHidden, font: 32 });
+      const infoTxt = countHidden
+        ? 'RC — · TC — · ' + bj.decksRemaining.toFixed(1) + ' DECKS LEFT'
+        : 'RC ' + fmtSigned(bj.runningCount) + '  ·  TC ' + fmtSigned(bj.trueCount, 1) + '  ·  ' + bj.decksRemaining.toFixed(1) + 'D  ·  SPREAD ' + bj.suggestedUnits + '×';
+      ctx.textAlign = 'left'; ctx.fillStyle = '#ffe28a'; ctx.font = 'bold 36px Arial, sans-serif';
+      ctx.fillText(infoTxt, 50, 378);
+
+      ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 32px Arial, sans-serif';
+      ctx.fillText('BET UNITS', 50, 448);
+      panelButton(ctx, 'bjUnitsDown', 250, 412, 90, 68, '−', { font: 44, disabled: !canEdit || bj.betUnits <= 1 });
+      ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff'; ctx.font = 'bold 36px Arial, sans-serif';
+      ctx.fillText(bj.betUnits + '× (' + money(bj.mainBet) + ')', 470, 448);
+      panelButton(ctx, 'bjUnitsUp', 600, 412, 90, 68, '+', { font: 44, disabled: !canEdit || bj.betUnits >= 8 });
+      panelButton(ctx, 'bjUnitsMatch', 720, 412, 300, 68, 'MATCH SPREAD', { style: 'gold', font: 32, disabled: !canEdit || countHidden });
+
+      ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 30px Arial, sans-serif';
+      ctx.fillText('QUIZ RC', 50, 536);
+      panelButton(ctx, 'bjQrcDown', 200, 500, 86, 66, '−', { font: 42 });
+      ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff'; ctx.font = 'bold 36px Arial, sans-serif';
+      ctx.fillText(fmtSigned(quizRC), 340, 536);
+      panelButton(ctx, 'bjQrcUp', 394, 500, 86, 66, '+', { font: 42 });
+
+      ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 30px Arial, sans-serif';
+      ctx.fillText('QUIZ TC', 510, 536);
+      panelButton(ctx, 'bjQtcDown', 655, 500, 86, 66, '−', { font: 42 });
+      ctx.textAlign = 'center'; ctx.fillStyle = '#ffffff'; ctx.font = 'bold 36px Arial, sans-serif';
+      ctx.fillText(fmtSigned(quizTC, 1), 805, 536);
+      panelButton(ctx, 'bjQtcUp', 870, 500, 86, 66, '+', { font: 42 });
+      panelButton(ctx, 'bjQuizCheck', 980, 500, 250, 66, 'CHECK', { style: 'green', font: 34 });
+
+      ctx.textAlign = 'left'; ctx.fillStyle = lastCountGrade ? (lastCountGrade.ok ? '#8ef0b0' : '#ffb0a0') : '#cfe8e0';
+      ctx.font = 'bold 30px Arial, sans-serif';
+      const accStr = 'QUIZ ACCURACY: ' + countQuizStats.correct + '/' + countQuizStats.total;
+      ctx.fillText(lastCountGrade ? lastCountGrade.text + '  ·  ' + accStr : accStr + ' · hide count, play a hand, then check', 50, 616);
+    }
+    ctx.strokeStyle = 'rgba(243, 213, 138, 0.35)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(50, 654); ctx.lineTo(PANEL_W - 50, 654); ctx.stroke();
+    ctx.textAlign = 'left'; ctx.fillStyle = '#d8e4f0'; ctx.font = '22px Arial, sans-serif';
+    ctx.fillText('For education only · play money only. Head counting is legal; using a device in a real casino is illegal in some states.', 50, 696);
+    ctx.fillText('Follow house rules — casinos set limits, rules & continuous shufflers to manage risk and may ask counters to stop.', 50, 734);
+    ctx.fillText('The house keeps an edge on typical play, and short-run results vary widely.', 50, 772);
+  } else if (panelTab === 'rules' && isBJ()) {
+    const canEdit = (bj.phase === 'betting' || bj.phase === 'showdown') && !busy;
+    const r = bj.rules;
+    ctx.textAlign = 'left'; ctx.fillStyle = '#9ff0e6'; ctx.font = 'bold 30px Arial, sans-serif';
+    ctx.fillText('TABLE RULES & BANKROLL GUIDE · ' + BJ_EDUCATION_LABEL.toUpperCase(), 50, 242);
+
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 32px Arial, sans-serif';
+    ctx.fillText('DEALER SOFT 17', 50, 304);
+    panelButton(ctx, 'bjRule:s17', 420, 270, 250, 64, 'S17 STANDS', { active: !r.hitSoft17, font: 30, disabled: !canEdit });
+    panelButton(ctx, 'bjRule:h17', 690, 270, 250, 64, 'H17 HITS', { active: r.hitSoft17, font: 30, disabled: !canEdit });
+    ctx.textAlign = 'left'; ctx.fillStyle = '#b9c2d4'; ctx.font = '23px Arial, sans-serif';
+    ctx.fillText('H17 +0.22% edge', 960, 304);
+
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 32px Arial, sans-serif';
+    ctx.fillText('NATURAL BLACKJACK', 50, 384);
+    panelButton(ctx, 'bjRule:32', 420, 350, 250, 64, '3 : 2', { active: r.blackjackPayout === '3:2', font: 32, disabled: !canEdit });
+    panelButton(ctx, 'bjRule:65', 690, 350, 250, 64, '6 : 5', { active: r.blackjackPayout === '6:5', font: 32, disabled: !canEdit });
+    ctx.textAlign = 'left'; ctx.fillStyle = '#b9c2d4'; ctx.font = '23px Arial, sans-serif';
+    ctx.fillText('6:5 +1.39% edge', 960, 384);
+
+    ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 32px Arial, sans-serif';
+    ctx.fillText('LATE SURRENDER', 50, 464);
+    panelButton(ctx, 'bjRule:suroff', 420, 430, 250, 64, 'OFF', { active: !r.lateSurrender, font: 32, disabled: !canEdit });
+    panelButton(ctx, 'bjRule:suron', 690, 430, 250, 64, 'ON', { active: r.lateSurrender, font: 32, disabled: !canEdit });
+    ctx.textAlign = 'left'; ctx.fillStyle = '#b9c2d4'; ctx.font = '23px Arial, sans-serif';
+    ctx.fillText('trims ~0.08% edge', 960, 464);
+
+    ctx.strokeStyle = 'rgba(243, 213, 138, 0.35)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(50, 514); ctx.lineTo(PANEL_W - 50, 514); ctx.stroke();
+
+    const g = estimateBankrollGuide(bj.bankroll);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#ffe28a'; ctx.font = 'bold 34px Arial, sans-serif';
+    ctx.fillText('BANKROLL GUIDE (ESTIMATE · RESPONSIBLE LIMITS)', 50, 558);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 30px Arial, sans-serif';
+    ctx.fillText('Bankroll ' + money(g.bankroll) + '  ·  Est. Base Unit (1/200): ' + money(g.recommendedUnit) + '  ·  1–8× Spread: ' + money(g.recommendedUnit) + '–' + money(g.maxSpreadBet), 50, 610);
+    ctx.fillStyle = '#cfe8e0'; ctx.font = '27px Arial, sans-serif';
+    ctx.fillText('Est. 100-hand 1-SD swing at 1 unit: ±' + money(g.est100HandSwing) + (g.underfundedForMinChip ? '  (below $1,000, $5 chip has higher variance)' : ''), 50, 656);
+    ctx.fillStyle = '#b9c2d4'; ctx.font = '25px Arial, sans-serif';
+    ctx.fillText('Rough variance illustration only, not a guarantee. Casinos also set table limits to manage variance.', 50, 706);
+    if (!canEdit) {
+      ctx.fillStyle = '#ffd08a'; ctx.font = 'bold 28px Arial, sans-serif';
+      ctx.fillText('Finish the current hand to change table rules.', 50, 760);
+    }
   } else if (panelTab === 'side') {
     ctx.textAlign = 'left'; ctx.fillStyle = '#cfe8e0'; ctx.font = 'bold 34px Arial, sans-serif';
     ctx.fillText('turn each desert side bet on or off · saved on this headset', 50, 244);
@@ -4709,7 +5046,9 @@ function drawPanel(force = false) {
     // compact layout: coach / turbo / table share the top, then starting chips + reset, hand gestures + cheat sheet
     ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
     ctx.fillText('COACH' + (locked ? ' (PRO)' : ''), 50, 318);
-    (['off', 'learn', 'quiz'] as CoachMode[]).forEach((m, i) => panelButton(ctx, 'coach:' + m, 290 + i * 170, 282, 160, 72, m.toUpperCase(), { active: (locked ? 'off' : coachMode) === m, font: 38 }));
+    const coachOpts: CoachMode[] = isBJ() ? ['off', 'learn', 'quiz', 'count'] : ['off', 'learn', 'quiz'];
+    const cw = isBJ() ? 124 : 160, cStep = isBJ() ? 132 : 170;
+    coachOpts.forEach((m, i) => panelButton(ctx, 'coach:' + m, 290 + i * cStep, 282, cw, 72, m.toUpperCase(), { active: (locked ? 'off' : coachMode) === m, font: isBJ() ? 30 : 38 }));
     ctx.textAlign = 'left'; ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 38px Arial, sans-serif';
     ctx.fillText('TURBO' + (locked ? ' (PRO)' : ''), 830, 318);
     panelButton(ctx, 'turbo', 990, 282, 246, 72, turbo && !locked ? 'ON' : 'OFF', { active: turbo && !locked, font: 38 });
@@ -4797,12 +5136,28 @@ function panelAct(id: string) {
   else if (id === 'reset') resetBankroll();
   else if (id === 'gestures') setGestures(!gesturesOn);
   else if (id.startsWith('mode:')) setGameMode(id.slice(5) as GameModeId);
+  else if (id === 'bjCountMode') { if (proUnlocked()) setCoachMode(coachMode === 'count' ? 'off' : 'count'); }
+  else if (id === 'bjCountHide') { countHidden = !countHidden; sfx.click(); }
+  else if (id === 'bjUnitsDown') stepBjUnits(-1);
+  else if (id === 'bjUnitsUp') stepBjUnits(1);
+  else if (id === 'bjUnitsMatch') matchBjSpread();
+  else if (id === 'bjQrcDown') { quizRC--; sfx.click(); }
+  else if (id === 'bjQrcUp') { quizRC++; sfx.click(); }
+  else if (id === 'bjQtcDown') { quizTC = Math.round((quizTC - 0.5) * 2) / 2; sfx.click(); }
+  else if (id === 'bjQtcUp') { quizTC = Math.round((quizTC + 0.5) * 2) / 2; sfx.click(); }
+  else if (id === 'bjQuizCheck') submitCountQuiz();
+  else if (id === 'bjRule:s17') setBjRules({ hitSoft17: false });
+  else if (id === 'bjRule:h17') setBjRules({ hitSoft17: true });
+  else if (id === 'bjRule:32') setBjRules({ blackjackPayout: '3:2' });
+  else if (id === 'bjRule:65') setBjRules({ blackjackPayout: '6:5' });
+  else if (id === 'bjRule:suroff') setBjRules({ lateSurrender: false });
+  else if (id === 'bjRule:suron') setBjRules({ lateSurrender: true });
   refresh();
   drawPanel();
 }
 
 function cycleCoach() {
-  const order: CoachMode[] = ['off', 'learn', 'quiz'];
+  const order: CoachMode[] = isBJ() ? ['off', 'learn', 'quiz', 'count'] : ['off', 'learn', 'quiz'];
   if (!proUnlocked()) { coachMode = 'off'; refresh(); return; }
   setCoachMode(order[(order.indexOf(coachMode) + 1) % order.length]);
 }
@@ -5596,6 +5951,7 @@ loadModels().then(() => {
     vrPreview: (on: boolean, mr = false) => { setVrPreview(on, mr); return vrUiState(); },
     branding: () => ({ ready: brandingReady, paused: tablePaused, slug: tableConfig.slug ?? null, config: { ...tableConfig }, modes: switchableModes().map((m) => m.id), cta: (document.getElementById('brand-cta') as HTMLAnchorElement | null)?.textContent ?? null }),
     license: () => ({ enforced: LICENSE_ENFORCED, licensed: licensedPro, proUnlocked: proUnlocked(), metaBuild: IS_META_BUILD }),
+    bjTools: () => ({ rules: { ...bj.rules }, betUnits: bj.betUnits, runningCount: bj.runningCount, trueCount: bj.trueCount, decksRemaining: bj.decksRemaining, suggestedUnits: bj.suggestedUnits, countHidden, countQuizStats: { ...countQuizStats }, lastCountGrade, bankrollGuide: estimateBankrollGuide(bj.bankroll) }),
     trainer: () => ({ proPreview: proUnlocked(), coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? (isDS() ? 'raise' : isDH() ? 'bet' : isD3() ? 'play' : 'hold') : $('bet3').classList.contains('coach-hint') ? 'bet3' : $('pull').classList.contains('coach-hint') ? (isDS() ? 'fold' : isDH() ? 'pass' : isD3() ? 'fold' : 'pull') : null), evalNow: isBJ() ? currentBJCoachEval() : isVP() ? currentVPCoachEval() : isDS() ? currentDSCoachEval() : isDH() ? currentDHCoachEval() : isD3() ? currentD3CoachEval() : currentCoachEval() }),
     view: () => ({ mode: viewMode, seat, moving: Boolean(camTween), x: curPos.x, y: curPos.y, z: curPos.z, yaw, pitch, zoom, fov,
       stickVisible: !($('stick') as HTMLElement).hidden, viewbarVisible: getComputedStyle($('viewbar')).display !== 'none' }),
