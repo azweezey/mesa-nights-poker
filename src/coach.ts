@@ -7,7 +7,7 @@
 // pullEV = 0, and holding is better exactly when holdEV > 0.
 import { evaluateHand, newDeck, rankLabel, rankShort, type Card } from './rules';
 
-export type Choice = 'hold' | 'pull';
+export type Choice = 'hold' | 'pull' | 'play' | 'fold';
 export type CoachMode = 'off' | 'learn' | 'quiz';
 
 export interface CoachEval {

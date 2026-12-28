@@ -246,3 +246,9 @@ body.mr-preview, body.mr-preview #scene { background: transparent; }
 /* Hand gesture cheat sheet in the Settings sheet */
 ul.gcheat { margin: 6px 0 2px; padding: 0 0 0 18px; color: #e9dcc4; font: 13px/1.5 Arial, sans-serif; }
 ul.gcheat li { padding: 1px 0; }
+
+/* Game Mode switcher (Settings sheet, top) */
+.modepick { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.modepick button { flex: 1 1 140px; min-height: 44px; font-size: 15px; }
+.modepick button.sel { background: #f0c860; color: #1a1206; border-color: #fff; }
+.sbsec.gamemode { margin: 4px 0 10px; }

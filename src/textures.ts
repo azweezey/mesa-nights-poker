@@ -164,7 +164,7 @@ export const FELT = { x0: -0.9, x1: 0.9, z0: -0.46, z1: 0.46, w: 1800, h: 920 };
 export function feltToCanvas(x: number, z: number): [number, number] {
   return [((x - FELT.x0) / (FELT.x1 - FELT.x0)) * FELT.w, ((z - FELT.z0) / (FELT.z1 - FELT.z0)) * FELT.h];
 }
-export function feltTexture(circles: { x: number; z: number; label: string }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[]): THREE.CanvasTexture {
+export function feltTexture(circles: { x: number; z: number; label: string; caption?: string }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[]): THREE.CanvasTexture {
   const { c, ctx } = canvas(FELT.w, FELT.h);
   // deep turquoise / agave-teal felt: brighter agave center fading to deep desert teal at the rail
   const fg = ctx.createRadialGradient(FELT.w / 2, FELT.h * 0.55, 80, FELT.w / 2, FELT.h * 0.55, FELT.w * 0.62);
@@ -255,7 +255,7 @@ export function feltTexture(circles: { x: number; z: number; label: string }[], 
     const [x, y] = feltToCanvas(b.x, b.z + 0.078);
     ctx.fillStyle = gold;
     ctx.font = 'bold 24px Arial, sans-serif';
-    ctx.fillText(labels[i % 3], x, y);
+    ctx.fillText(b.caption ?? labels[i % 3], x, y);
   });
   const t = tex(c);
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -272,7 +272,7 @@ export class Board {
     this.canvas = c; this.ctx = ctx;
     this.texture = tex(c);
   }
-  draw(status: string, detail: string, highlight: string | null) {
+  draw(status: string, detail: string, highlight: string | null, subtitle = 'ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', rowsOverride: [string, string][] | null = null) {
     const ctx = this.ctx, W = 1280, H = 800;
     ctx.fillStyle = '#0b2a2b'; ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = '#c8824f'; ctx.lineWidth = 14; ctx.strokeRect(12, 12, W - 24, H - 24);
@@ -283,16 +283,17 @@ export class Board {
     ctx.fillText('MESA NIGHTS POKER', W / 2, 92);
     ctx.fillStyle = '#e9e2cf';
     ctx.font = '30px Arial, sans-serif';
-    ctx.fillText('ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', W / 2, 150);
+    ctx.fillText(subtitle, W / 2, 150);
 
-    const rows: [string, string][] = [
+    const rows: [string, string][] = rowsOverride ?? [
       ['Royal Flush', '1000 : 1'], ['Straight Flush', '200 : 1'], ['Four of a Kind', '50 : 1'],
       ['Full House', '11 : 1'], ['Flush', '8 : 1'], ['Straight', '5 : 1'],
       ['Three of a Kind', '3 : 1'], ['Two Pair', '2 : 1'], ['Pair of 10s or Better', '1 : 1'],
     ];
+    const rowStep = rows.length > 9 ? 42 : 50;
     ctx.font = 'bold 40px Arial, sans-serif';
     rows.forEach(([n, o], i) => {
-      const y = 212 + i * 50;
+      const y = 212 + i * rowStep;
       const hit = highlight && (highlight === n || highlight.startsWith(n) || (n === 'Pair of 10s or Better' && /^Pair of (10s|Jacks|Queens|Kings|Aces)$/.test(highlight)) || (n === 'Straight Flush' && highlight.startsWith('Straight Flush')));
       if (hit) { ctx.fillStyle = 'rgba(216, 178, 94, 0.32)'; ctx.fillRect(70, y - 24, W - 140, 48); }
       ctx.textAlign = 'left'; ctx.fillStyle = hit ? '#fff4cf' : '#f4efe2';

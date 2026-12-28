@@ -4,6 +4,27 @@ Arizona Desert Lounge 3D/VR Poker Strategy Trainer & Table Simulator for the Met
 
 **Live:** https://azweezey.github.io/mesa-nights-poker/
 
+
+## Game modes
+Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair).
+
+Ready now: **Hold & Pull**, **Desert 3-Card**. The mode list is set up so Desert Hold'em, Desert 5-Card Stud, and Jacks or Better can be added next.
+
+### Desert 3-Card
+Ante / Play poker against the dealer, one hand.
+- Pick a chip for the **Ante**. Optional **Cactus Pair** side bet (same size as the Ante) is the pill above the chips, or the **CACTUS** button in VR. The deal also keeps enough chips for the Play bet.
+- You get 3 cards face up at the center spot. The dealer gets 3 cards face down across the table.
+- **PLAY** posts a Play bet equal to the Ante. **FOLD** forfeits the Ante and the Cactus Pair.
+- Dealer qualifies with Queen-high or better.
+  - You beat the dealer: Ante 1:1 and Play 1:1.
+  - Tie: Ante and Play push.
+  - Dealer beats you: Ante and Play lose.
+  - Dealer does not qualify: Ante pays 1:1, Play pushes.
+- **Ante bonus**, paid whenever you play, whatever the dealer holds: Straight Flush 5:1, Three of a Kind 4:1, Straight 1:1.
+- **Cactus Pair**, paid when you play: Straight Flush 40:1, Three of a Kind 30:1, Straight 6:1, Flush 3:1, Pair 1:1.
+- 3-card ranking: Straight Flush, Three of a Kind, Straight, Flush, Pair, High Card. A-2-3 is a straight, and a straight beats a flush.
+- Pro Trainer coach uses exact EV over every dealer hand (Q-6-4 or better plays). Learn shows PLAY / FOLD, Quiz grades the choice. In VR, thumbs up = PLAY and thumbs down = FOLD.
+
 ## Pro Trainer features
 - **Exact-EV Strategy Coach** with two modes: **Learn** (shows the best Hold / Pull play and its EV before you decide) and **Quiz** (grades your decision after you make it).
 - **Trainer & Stats** sheet: accuracy, total EV, mistakes, and a decision log, with **CSV export**.
@@ -33,6 +54,8 @@ Arizona Desert Lounge 3D/VR Poker Strategy Trainer & Table Simulator for the Met
 - `npm test` rules + payout unit tests; `node scripts/test-coach.mjs` coach / EV unit tests
 - `node scripts/verify.mjs [url]` headless browser checks + proof screenshots in `proof/`
 - `node scripts/test-gestures.mjs` hand gesture recognizer / dwell / cooldown tests
+- `node scripts/test-desert3card.mjs` Desert 3-Card rules + exact-EV coach tests
+- `node scripts/verify-desert3card.mjs [url]` headless Game Mode + Desert 3-Card checks + proof screenshots
 - `node scripts/verify-gestures.mjs [url]` headless PWA + synthetic hand-gesture checks + proof screenshots
 - `python3 scripts/make-icons.py` redraws the PWA icons
 - Deploy: commit the contents of `dist-local/` to the `gh-pages` branch.
