@@ -1,6 +1,6 @@
 // Mesa Nights Poker service worker: offline app shell + cache-first assets.
 // Bump VERSION on every deploy so old caches are dropped on activate.
-const VERSION = 'mnp-v8';
+const VERSION = 'mnp-v9';
 const SHELL_CACHE = VERSION + '-shell';
 const ASSET_CACHE = VERSION + '-assets';
 const SHELL = [
