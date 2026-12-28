@@ -6,9 +6,9 @@ Arizona Desert Lounge 3D/VR Poker Strategy Trainer & Table Simulator for the Met
 
 
 ## Game modes
-Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair, or the Desert Hold'em ante, blind and Mesa Trips, or the Desert 5-Card Stud ante and Saguaro Bonus, or the Jacks or Better coin bet before the draw).
+Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair, or the Desert Hold'em ante, blind and Mesa Trips, or the Desert 5-Card Stud ante and Saguaro Bonus, or the Jacks or Better coin bet before the draw, or the Desert Blackjack main bet and split / double bets).
 
-Ready now: **Hold & Pull**, **Desert 3-Card**, **Desert Hold'em**, **Desert 5-Card Stud**, **Jacks or Better**. With 5 ready modes, the VR Settings GAME MODE buttons show as 2 rows: 3 on top, 2 below.
+Ready now: **Hold & Pull**, **Desert 3-Card**, **Desert Hold'em**, **Desert 5-Card Stud**, **Jacks or Better**, **Desert Blackjack**. With 6 ready modes, the VR Settings GAME MODE buttons show as a 3x2 grid.
 
 ### Desert 3-Card
 Ante / Play poker against the dealer, one hand.
@@ -69,6 +69,17 @@ Classic full-pay 9/6 video poker, one hand.
 - After the draw, **DEAL** starts the next hand.
 - Coach: exact EV for all 32 hold combinations. Holds of 2 to 5 cards are enumerated; holding 1 or 0 cards uses exact counting by rank and suit, and the 5-coin Royal bonus is included. Learn shows the best hold, marks those cards BEST on the tray and with rings on the felt, and offers **apply hint**. Quiz grades the holds you drew with and shows the EV lost in coins. In VR, OK = DEAL (or DRAW once dealt), thumbs up = DRAW (or DEAL), thumbs down = CLEAR HOLDS, left palm up = menu. In VR, point at a card or its HOLD pad and pinch or pull the trigger to hold it.
 
+
+### Desert Blackjack
+Classic 6-deck blackjack against the dealer. The dealer stands on all 17s (S17), and a natural blackjack pays 3:2.
+- Post a **Main Bet** (the selected chip), plus the optional **Sunburst Pairs** side bet (1 unit). You get 2 cards face up; the dealer gets 1 face up and 1 hole card face down. The dealer total shows only the upcard until the hole card flips.
+- **Sunburst Pairs** settles right away on your first 2 cards: Suited Pair 25:1, Same-Color Pair 12:1, Mixed-Color Pair 6:1.
+- Dealer Ace up: **INSURANCE** (half the Main Bet, pays 2:1 if the dealer has blackjack) or **NO INSURANCE**.
+- **HIT**, **STAND**, **DOUBLE** (any 2-card hand, also after a split: double the bet, take 1 card, stand), **SPLIT** (first 2 cards of equal value, up to 2 hands shown side by side with an active-hand marker; split Aces get 1 card each and stand; 21 after a split pays 1:1).
+- The dealer hits 16 or less and stands on all 17s. Win 1:1, push returns the bet, lose or bust forfeits it.
+- Coach: complete 6-deck S17 basic strategy (with double after split). Learn shows the play and the reason and highlights its button; Quiz grades Hit / Stand / Double / Split / Insurance. Insurance always says NO INSURANCE (about -7.4% house edge).
+- Hand gestures in VR: OK = DEAL (betting), HIT (playing) or NO INSURANCE; thumbs up = STAND; thumbs down = DOUBLE when allowed, otherwise HIT; left palm up = menu.
+
 ## Pro Trainer features
 - **Exact-EV Strategy Coach** with two modes: **Learn** (shows the best Hold / Pull play and its EV before you decide) and **Quiz** (grades your decision after you make it).
 - **Trainer & Stats** sheet: accuracy, total EV, mistakes, and a decision log, with **CSV export**.
@@ -106,6 +117,8 @@ Classic full-pay 9/6 video poker, one hand.
 - `node scripts/verify-desert5stud.mjs [url] [--shots]` headless Desert 5-Card Stud checks (desktop, phone, VR preview) + proof screenshots
 - `node scripts/test-jacksorbetter.mjs` Jacks or Better paytable, engine + exact-EV 32-mask coach tests (checked against brute force)
 - `node scripts/verify-jacksorbetter.mjs [url] [--shots]` headless Jacks or Better checks (desktop, phone, VR preview) + proof screenshots
+- `node scripts/test-desertblackjack.mjs` Desert Blackjack shoe, scoring, rules, settlement, Sunburst Pairs + S17 basic-strategy coach tests
+- `node scripts/verify-desertblackjack.mjs [url] [--shots]` headless Desert Blackjack checks (desktop, phone, VR preview) + proof screenshots
 - `node scripts/verify-gestures.mjs [url]` headless PWA + synthetic hand-gesture checks + proof screenshots
 - `python3 scripts/make-icons.py` redraws the PWA icons
 - Deploy: commit the contents of `dist-local/` to the `gh-pages` branch.
@@ -132,6 +145,6 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 ## Table branding + Pro license hooks (app side)
 - Branded tables: `?table=<slug>` or `/t/<slug>` loads `https://poker.mesanights.vip/tables/<slug>/config.json` (override with `VITE_API_BASE`), `cache: 'no-store'`, 3 s timeout. No slug, offline, timeout or 404 = default Mesa Nights Poker table, so offline PWA play is unchanged.
 - Config fields used: `feltColor` (#rrggbb) and `feltLogoUrl` (https) are painted into the existing felt canvas, `cardBackUrl` (https) into the shared card-back texture (0 extra draw calls), `brandName` on the felt title, `ctaLabel` + `ctaUrl` (https) as a small HUD link badge, `allowedModes` limits the Game Mode switcher (Settings + VR Settings), `active: false` shows "Table Paused — Contact Host" and blocks play.
-- Service worker `mnp-v11` never caches `/tables/` or `config.json`.
+- Service worker `mnp-v12` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.

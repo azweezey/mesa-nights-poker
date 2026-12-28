@@ -117,9 +117,10 @@ export function recognizePose(j: Joints | null | undefined, side: HandSide): Pos
   return analyzePose(j, side).pose;
 }
 
-export function gestureAllowed(g: Gesture, phase: Phase): boolean {
+// okInDecision: Desert Blackjack uses OK for HIT / NO INSURANCE during a decision
+export function gestureAllowed(g: Gesture, phase: Phase, okInDecision = false): boolean {
   if (g === 'thumbsUp' || g === 'thumbsDown') return phase === 'decision1' || phase === 'decision2';
-  if (g === 'ok') return phase === 'betting';
+  if (g === 'ok') return phase === 'betting' || okInDecision;
   return true; // palmUp works in every phase
 }
 
@@ -154,7 +155,7 @@ export class GestureTracker {
   notePinchSelect(side: HandSide) { this.hands[side].pinchLatched = true; }
 
   // Feed one hand sample. joints = null when the hand is not tracked. Returns the gesture that fired on this sample, if any.
-  update(side: HandSide, joints: Joints | null, now: number, phase: Phase): GestureEvent | null {
+  update(side: HandSide, joints: Joints | null, now: number, phase: Phase, okInDecision = false): GestureEvent | null {
     const h = this.hands[side];
     // a gap in tracking (hand lost for > 250 ms) counts as a release
     if (now - h.lastSeen > 250) { h.cand = null; h.fired = false; h.pinchLatched = false; h.touching = false; }
@@ -171,7 +172,7 @@ export class GestureTracker {
     if (!this.enabled) return null;
     if (h.fired) return null;
     if (g === 'ok' && h.pinchLatched) return null;
-    if (!gestureAllowed(g, phase)) { h.since = now; return null; } // wrong phase: dwell restarts, never fires late
+    if (!gestureAllowed(g, phase, okInDecision)) { h.since = now; return null; } // wrong phase: dwell restarts, never fires late
     if (now - h.since < DWELL_MS[g]) return null;
     if (now < this.cooldownUntil) return null;
     h.fired = true;

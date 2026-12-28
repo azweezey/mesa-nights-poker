@@ -248,8 +248,8 @@ check('default mode parses to hold-pull', parseGameMode(null) === 'hold-pull' &&
 check('desert-3card parses', parseGameMode('desert-3card') === 'desert-3card');
 check('unready future modes fall back to hold-pull', parseGameMode('jacks-or-better') === 'jacks-or-better' && parseGameMode('not-a-mode') === 'hold-pull');
 check('desert-5stud is ready and parses', parseGameMode('desert-5stud') === 'desert-5stud');
-check('registry lists 5 modes, 5 ready', GAME_MODES.length === 5 && readyModes().length === 5);
-check('mode names are trademark-clean originals', readyModes().map((m) => m.name).join('|') === "Hold & Pull|Desert 3-Card|Desert Hold'em|Desert 5-Card Stud|Jacks or Better");
+check('registry lists 6 modes, 6 ready', GAME_MODES.length === 6 && readyModes().length === 6);
+check('mode names are trademark-clean originals', readyModes().map((m) => m.name).join('|') === "Hold & Pull|Desert 3-Card|Desert Hold'em|Desert 5-Card Stud|Jacks or Better|Desert Blackjack");
 
 console.log('\nDesert 3-Card summary: ' + passed + ' passed, ' + failed + ' failed.');
 if (failed) process.exit(1);

@@ -1,6 +1,6 @@
 // Game Mode registry. Hold & Pull is the default. Later stages add Desert Hold'em, Desert 5-Card Stud and Jacks or Better
 // by flipping "ready" once their engine is wired in.
-export type GameModeId = 'hold-pull' | 'desert-3card' | 'desert-holdem' | 'desert-5stud' | 'jacks-or-better';
+export type GameModeId = 'hold-pull' | 'desert-3card' | 'desert-holdem' | 'desert-5stud' | 'jacks-or-better' | 'desert-blackjack';
 export interface GameModeInfo { id: GameModeId; name: string; short: string; ready: boolean }
 
 export const GAME_MODE_KEY = 'mnp-game-mode-v1';
@@ -12,6 +12,7 @@ export const GAME_MODES: GameModeInfo[] = [
   { id: 'desert-holdem', name: "Desert Hold'em", short: "DESERT HOLD'EM", ready: true },
   { id: 'desert-5stud', name: 'Desert 5-Card Stud', short: '5-CARD STUD', ready: true },
   { id: 'jacks-or-better', name: 'Jacks or Better', short: 'JACKS OR BETTER', ready: true },
+  { id: 'desert-blackjack', name: 'Desert Blackjack', short: 'BLACKJACK', ready: true },
 ];
 
 export const readyModes = () => GAME_MODES.filter((m) => m.ready);

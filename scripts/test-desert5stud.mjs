@@ -35,7 +35,7 @@ check('desert-5stud is a ready game mode', readyModes().some((m) => m.id === 'de
 check('parseGameMode accepts desert-5stud', parseGameMode('desert-5stud') === 'desert-5stud');
 check('hold-pull, desert-3card, desert-holdem still ready', ['hold-pull', 'desert-3card', 'desert-holdem'].every((id) => readyModes().some((m) => m.id === id)));
 check('jacks-or-better now ready', readyModes().some((m) => m.id === 'jacks-or-better') && parseGameMode('jacks-or-better') === 'jacks-or-better');
-check('registry lists 5 modes, 5 ready', GAME_MODES.length === 5 && readyModes().length === 5);
+check('registry lists 6 modes, 6 ready', GAME_MODES.length === 6 && readyModes().length === 6);
 
 // ---------- evaluator: all 10 ranks ----------
 check('royal flush', H('AS KS QS JS TS').category === 9);

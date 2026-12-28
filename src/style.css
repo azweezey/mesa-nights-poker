@@ -276,3 +276,8 @@ ul.gcheat li { padding: 1px 0; }
 #sidebets .coinpill { min-width: 44px; }
 #paytable-vp th.vpcol-on, #paytable-vp td.vpcol-on { background: rgba(240, 200, 96, 0.35); color: #fff4c8; font-weight: bold; }
 #paytable-vp table { width: 100%; }
+
+/* Desert Blackjack: up to 4 decision buttons must fit a phone row */
+#actions:has(#split:not([hidden])), #actions:has(#bet3:not([hidden])):has(#ride:not([hidden])) { gap: 6px; width: 100%; }
+#actions:has(#split:not([hidden])) button, #actions:has(#bet3:not([hidden])):has(#ride:not([hidden])) button { flex: 1 1 0; min-width: 0; width: auto; padding-left: 2px; padding-right: 2px; font-size: 13px; letter-spacing: 0; white-space: nowrap; }
+#tray .srow.bjactive { outline: 2px solid #ffd35a; border-radius: 8px; }
