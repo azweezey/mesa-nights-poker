@@ -196,7 +196,7 @@ button.sbpill.on .sn { color: #ffffff; }
 #tray .traybox.show .sbb { font-size: 10.5px; padding: 2px 6px; }
 /* desktop: the taller showdown tray (with side-bet badges) sits right of the seat column */
 @media (min-width: 601px) {
-  #tray.show { justify-content: flex-start; padding-left: 140px; }
+  #tray.show { align-items: flex-end; padding-right: 18px; bottom: calc(var(--tray-bottom, 190px) + 120px); }
 }
 button.resetbtn { margin: 0 0 6px; font-size: 17px; min-height: 46px; }
 

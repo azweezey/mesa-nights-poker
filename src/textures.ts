@@ -227,24 +227,45 @@ export function feltTexture(circles: { x: number; z: number; label: string; capt
   const cream = 'rgba(255, 246, 222, 0.95)';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
-  // brushed copper + gold southwestern border: double frame with stepped diamond ticks
+  // brushed copper + gold southwestern border that follows the half-moon felt (straight player edge +
+  // curved dealer edge), inset so the trim stays inside the wooden rail and its end caps
+  const border = (rx: number, ry: number, y0: number) => {
+    ctx.beginPath();
+    const [sx, sy] = feltToCanvas(-rx, y0);
+    ctx.moveTo(sx, sy);
+    const [ex, ey] = feltToCanvas(rx, y0);
+    ctx.lineTo(ex, ey);
+    const steps = 72;
+    for (let i = 1; i <= steps; i++) {
+      const th = (Math.PI * i) / steps;
+      const [x, y] = feltToCanvas(rx * Math.cos(th), y0 - ry * Math.sin(th));
+      ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  };
   ctx.strokeStyle = copper; ctx.lineWidth = 7;
-  roundRect(ctx, 14, 14, FELT.w - 28, FELT.h - 28, 26); ctx.stroke();
+  border(0.835, 0.612, 0.424); ctx.stroke();
   ctx.strokeStyle = gold; ctx.lineWidth = 3;
-  roundRect(ctx, 28, 28, FELT.w - 56, FELT.h - 56, 20); ctx.stroke();
+  border(0.815, 0.592, 0.414); ctx.stroke();
   const diamond = (x: number, y: number, r: number, fill: string) => {
     ctx.fillStyle = fill; ctx.beginPath();
     ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.8, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r * 0.8, y); ctx.closePath(); ctx.fill();
   };
-  for (let x = 70; x < FELT.w - 60; x += 58) {
-    diamond(x, 21, 6, gold); diamond(x, FELT.h - 21, 6, gold);
+  // ticks along the straight player edge
+  for (let x = -0.74; x <= 0.745; x += 0.058) {
+    const [cx, cy] = feltToCanvas(x, 0.419);
+    diamond(cx, cy, 6, gold);
   }
-  for (let y = 70; y < FELT.h - 60; y += 58) {
-    diamond(21, y, 6, gold); diamond(FELT.w - 21, y, 6, gold);
+  // ticks along the dealer curve
+  for (let i = 1; i < 26; i++) {
+    const th = (Math.PI * i) / 26;
+    const [cx, cy] = feltToCanvas(0.825 * Math.cos(th), 0.419 - 0.602 * Math.sin(th));
+    diamond(cx, cy, 6, gold);
   }
-  // corner stepped diamonds
-  for (const [x, y] of [[52, 52], [FELT.w - 52, 52], [52, FELT.h - 52], [FELT.w - 52, FELT.h - 52]]) {
-    diamond(x, y, 16, copper); diamond(x, y, 8, '#0a3a3c'); diamond(x, y, 4, gold);
+  // stepped diamonds at the two end caps and the dealer apex
+  for (const [x, z] of [[-0.79, 0.40], [0.79, 0.40], [0, -0.155]]) {
+    const [cx, cy] = feltToCanvas(x, z);
+    diamond(cx, cy, 16, copper); diamond(cx, cy, 8, '#0a3a3c'); diamond(cx, cy, 4, gold);
   }
 
   // title arc near the dealer side

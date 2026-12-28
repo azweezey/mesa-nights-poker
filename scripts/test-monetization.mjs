@@ -147,7 +147,7 @@ if (fs.existsSync(workerLic)) {
 
 // service worker version + bypass
 const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
-check('sw VERSION mnp-v12', sw.includes("const VERSION = 'mnp-v12'"));
+check('sw VERSION mnp-v13', sw.includes("const VERSION = 'mnp-v13'"));
 check('sw bypasses /tables/ and config.json', sw.includes("includes('/tables/')") && sw.includes("endsWith('config.json')"));
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

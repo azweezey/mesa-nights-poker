@@ -582,8 +582,32 @@ async function loadModels() {
 }
 
 // felt markings overlay (redrawn when the hand count changes)
+// Half-moon overlay matching the felt silhouette (model felt: rx 0.86, ry 0.64, straight edge y 0.44).
+// Slightly inset so the painted felt + trim never poke past the wooden rail or the end caps.
+function halfMoonFeltGeometry() {
+  const rx = 0.852, ry = 0.630, y0 = 0.434;
+  const shape = new THREE.Shape();
+  // local XY before rotation.x = -PI/2: local y = -world z, and world z = model y
+  shape.moveTo(-rx, -y0);
+  shape.lineTo(rx, -y0);
+  const steps = 72;
+  for (let i = 1; i <= steps; i++) {
+    const th = (Math.PI * i) / steps;
+    shape.lineTo(rx * Math.cos(th), -(y0 - ry * Math.sin(th)));
+  }
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape);
+  const pos = geo.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[i * 2] = (pos.getX(i) + 0.9) / 1.8;
+    uv[i * 2 + 1] = (pos.getY(i) + 0.46) / 0.92;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
 const feltMarks = new THREE.Mesh(
-  new THREE.PlaneGeometry(1.8, 0.92),
+  halfMoonFeltGeometry(),
   new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
 );
 feltMarks.rotation.x = -Math.PI / 2;
@@ -885,9 +909,9 @@ function makeButton(action: Action, label: string, style: ButtonStyle, x: number
   return b;
 }
 // chip selector row (further from player, higher) and action row (closer)
-makeButton('unit5', '$5', 'chip', -0.66, 1.02, 0.02, 0.12, 0.07);
-makeButton('unit25', '$25', 'chip', -0.66, 0.93, 0.02, 0.12, 0.07);
-makeButton('unit100', '$100', 'chip', -0.66, 0.84, 0.02, 0.12, 0.07);
+makeButton('unit5', '$5', 'chip', -0.60, 1.06, 0.06, 0.12, 0.07);
+makeButton('unit25', '$25', 'chip', -0.60, 0.985, 0.06, 0.12, 0.07);
+makeButton('unit100', '$100', 'chip', -0.60, 0.91, 0.06, 0.12, 0.07);
 makeButton('mute', 'SFX', 'dark', 0.585, 1.02, 0.02, 0.085, 0.065);
 makeButton('music', 'MUSIC', 'dark', 0.68, 1.02, 0.02, 0.085, 0.065);
 makeButton('musicNext', 'NEXT ♫', 'dark', 0.775, 1.02, 0.02, 0.085, 0.065);
@@ -896,15 +920,15 @@ makeButton('hands1', '1H', 'dark', 0.585, 0.92, 0.02, 0.085, 0.065);
 makeButton('hands2', '2H', 'dark', 0.68, 0.92, 0.02, 0.085, 0.065);
 makeButton('hands3', '3H', 'dark', 0.775, 0.92, 0.02, 0.085, 0.065);
 makeButton('deal', 'DEAL', 'gold', 0, 0.99, 0.2, 0.24, 0.08);
-makeButton('pull', 'PULL BET', 'red', -0.8, 0.93, 0.2, 0.22, 0.075); // floating over the side rail, clear of the side spots
-makeButton('ride', 'HOLD BET', 'green', 0.8, 0.93, 0.2, 0.22, 0.075);
-makeButton('bet3', 'BET 3×', 'gold', 0, 0.99, 0.2, 0.22, 0.075); // Desert Hold'em preflop only
+makeButton('pull', 'PULL BET', 'red', -0.30, 0.86, 0.48, 0.22, 0.075); // near the player, inside the view, above the front rail
+makeButton('ride', 'HOLD BET', 'green', 0.30, 0.86, 0.48, 0.22, 0.075);
+makeButton('bet3', 'BET 3×', 'gold', -0.145, 0.93, 0.38, 0.15, 0.06); // Desert Hold'em preflop / blackjack DOUBLE, above the action row
 makeButton('next', 'NEXT HAND', 'gold', 0, 0.99, 0.2, 0.24, 0.08);
 makeButton('rebuy', 'REBUY $1,000', 'gold', 0, 0.99, 0.2, 0.28, 0.08);
 // VR-only utility row on the dealer side of the felt: table height -/+ and an always-there RESET $1K
-makeButton('tableDown', 'TABLE −', 'dark', -0.2, 0.8, -0.2, 0.15, 0.06);
-makeButton('tableUp', 'TABLE +', 'dark', 0.0, 0.8, -0.2, 0.15, 0.06);
-makeButton('reset', 'RESET $1K', 'dark', 0.22, 0.8, -0.2, 0.17, 0.06);
+makeButton('tableDown', 'TABLE −', 'dark', -0.30, 1.08, -0.05, 0.15, 0.06);
+makeButton('tableUp', 'TABLE +', 'dark', -0.13, 1.08, -0.05, 0.15, 0.06);
+makeButton('reset', 'RESET $1K', 'dark', 0.06, 1.08, -0.05, 0.17, 0.06);
 
 function refreshButton(b: Btn3D, label: string, visible: boolean, enabled = true, active = false) {
   b.mesh.visible = visible;
@@ -3372,7 +3396,7 @@ const BJ_CIRCLES = [
 ];
 const BJ_DEALER_Z = -0.16;
 const BJ_PLAYER_Z = 0.13;
-const bjSplitBtn = makeButton('split', 'SPLIT', 'gold', 0.3, 0.99, 0.2, 0.17, 0.075);
+const bjSplitBtn = makeButton('split', 'SPLIT', 'gold', 0.145, 0.93, 0.38, 0.15, 0.06);
 bjSplitBtn.mesh.visible = false;
 const bjActiveRing = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.112, 40), new THREE.MeshBasicMaterial({ color: 0xffd35a, transparent: true, opacity: 0.95, side: THREE.DoubleSide }));
 bjActiveRing.rotation.x = -Math.PI / 2;
@@ -3854,7 +3878,15 @@ function refreshBj() {
   renderModePickers();
 }
 
+function placeBet3Button() {
+  const b = buttons.find((x) => x.action === 'bet3');
+  if (!b) return;
+  if (isDH()) b.mesh.position.set(-0.27, 0.95, 0.36);
+  else b.mesh.position.set(-0.145, 0.93, 0.38);
+}
+
 function refresh() {
+  placeBet3Button();
   if (!isBJ()) { bjSplitBtn.mesh.visible = false; const sb = document.getElementById('split'); if (sb) sb.hidden = true; }
   if (isBJ()) { refreshBj(); return; }
   if (isVP()) { refreshVp(); return; }
@@ -4481,9 +4513,9 @@ for (const id of SIDE_BET_IDS) {
   b.mesh.visible = false;
   sidePads.set(id, b);
 }
-const settingsBtn = makeButton('vrSettings', 'SETTINGS', 'gold', 0.56, 0.86, 0.3, 0.2, 0.08);
-const sideBetsBtn = makeButton('vrSideBets', 'SIDE BETS', 'gold', -0.56, 0.86, 0.3, 0.2, 0.08);
-const coachBtn = makeButton('vrCoach', 'COACH OFF', 'dark', 0.46, 0.8, -0.2, 0.2, 0.06);
+const settingsBtn = makeButton('vrSettings', 'SETTINGS', 'gold', -0.262, 0.98, 0.10, 0.16, 0.065);
+const sideBetsBtn = makeButton('vrSideBets', 'SIDE BETS', 'gold', -0.42, 1.01, 0.08, 0.17, 0.07);
+const coachBtn = makeButton('vrCoach', 'COACH OFF', 'dark', 0.36, 1.03, 0.02, 0.17, 0.06);
 for (const b of [settingsBtn, sideBetsBtn, coachBtn]) b.mesh.visible = false;
 
 // two-line high-contrast pad label: side-bet name + current wager
