@@ -14,6 +14,8 @@ import { evaluateDesertHoldem, hChoiceLabel, type HCoachEval, type HChoice, type
 import { GAME_MODE_KEY, modeInfo, parseGameMode, readyModes, type GameModeId } from './modes/gameModes';
 import { Desert5StudGame, evaluate5 } from './modes/desert5Stud';
 import { evaluateDesert5Stud, sChoiceLabel, type SCoachEval, type SChoice } from './modes/desert5StudCoach';
+import { JacksOrBetterGame, classifyHand, VP_NAMES, payoutCoins, type VPRank as VPRankName } from './modes/jacksOrBetter';
+import { evaluateJacksOrBetter, maskLabel, type VPCoachEval } from './modes/jacksOrBetterCoach';
 import { loadTableConfig, loadBrandImage, allowedReadyModes, DEFAULT_API_BASE, type TableConfig } from './branding';
 import { resolveLicense, licenseEnforced } from './license';
 import { evaluateBet1, evaluateBet2, gradeDecision, emptyStats, recordDecision, accuracyPct, historyCsv, money2, cardText, type CoachEval, type CoachMode, type Choice, type DecisionRecord, type SessionStats } from './coach';
@@ -591,11 +593,13 @@ function drawFeltMarks(n: number) {
   if (isD3()) n = 100; // desert 3-card felt layout (ante / play / cactus circles + dealer slots)
   if (isDH()) n = 101; // desert hold'em felt layout (ante / blind / play / trips circles + 9 card slots)
   if (isDS()) n = 102; // desert 5-card stud felt layout (ante / raise / bonus circles + 10 card slots)
+  if (isVP()) n = 103; // jacks or better felt layout (bet circle + 5 card slots)
   if (feltCount === n) return;
   feltCount = n;
   if (n === 100) { drawDesertFelt(); return; }
   if (n === 101) { drawHoldemFelt(); return; }
   if (n === 102) { drawStudFelt(); return; }
+  if (n === 103) { drawVpFelt(); return; }
   const circles: { x: number; z: number; label: string }[] = [];
   const slots: { x: number; z: number; w: number; h: number }[] = [];
   for (const L of spotLayouts(n)) {
@@ -733,6 +737,7 @@ function updateDesertChips() {
 }
 
 function updateChips() {
+  if (isVP()) { updateVpChips(); return; }
   if (isDS()) { updateStudChips(); return; }
   if (isDH()) { updateHoldemChips(); return; }
   if (isD3()) { updateDesertChips(); return; }
@@ -820,7 +825,7 @@ for (const spot of SPOTS) {
 }
 
 function updateSpotMarkers() {
-  if (isD3() || isDS()) { for (const spot of SPOTS) { highlightRings[spot].visible = false; badges[spot].visible = false; } return; }
+  if (isD3() || isDS() || isVP()) { for (const spot of SPOTS) { highlightRings[spot].visible = false; badges[spot].visible = false; } return; }
   const deciding = (game.phase === 'decision1' || game.phase === 'decision2') && !busy;
   const show = game.phase === 'showdown' && !busy;
   for (const spot of SPOTS) {
@@ -858,7 +863,7 @@ boardFrame.scale.setScalar(0.74);
 (boardFrame.material as THREE.MeshStandardMaterial).color.set('#6e3a22');
 scene.add(boardFrame);
 
-type Action = 'bet3' | 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset' | 'vrSettings' | 'vrSideBets' | 'vrCoach' | `side:${string}`;
+type Action = 'hold0' | 'hold1' | 'hold2' | 'hold3' | 'hold4' | 'bet3' | 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset' | 'vrSettings' | 'vrSideBets' | 'vrCoach' | `side:${string}`;
 interface Btn3D { action: Action; mesh: THREE.Mesh; label: string; style: ButtonStyle; active: boolean; enabled: boolean }
 const buttons: Btn3D[] = [];
 const buttonRoot = new THREE.Group();
@@ -919,6 +924,7 @@ const isD3 = () => gameMode === 'desert-3card';
 const isDH = () => gameMode === 'desert-holdem';
 const ds = new Desert5StudGame();
 const isDS = () => gameMode === 'desert-5stud';
+const isVP = () => gameMode === 'jacks-or-better';
 try {
   const saved = Number(localStorage.getItem(SAVE_KEY));
   if (Number.isFinite(saved) && saved >= 0 && localStorage.getItem(SAVE_KEY) !== null) game.bankroll = saved;
@@ -963,6 +969,7 @@ function clearTable() {
   dealerViews.forEach((c) => { c.root.visible = false; c.lift = 0; });
   clearHoldemViews();
   clearStudViews();
+  clearVpViews();
   for (const spot of SPOTS) {
     hole[spot].forEach((c) => { c.root.visible = false; c.lift = 0; });
     for (let i = 0; i < 3; i++) chipTarget[spot][i] = 0;
@@ -980,6 +987,7 @@ function commPose(i: number) {
 }
 
 function dealHand() {
+  if (isVP()) { dealVp(); return; }
   if (isDS()) { dealStud(); return; }
   if (isDH()) { dealHoldem(); return; }
   if (isD3()) { dealDesert(); return; }
@@ -1044,6 +1052,7 @@ const DECISION_LOCK_MS = 300;
 let decisionLockUntil = 0;
 let decisionLocks = 0;
 function decide(pull: boolean) {
+  if (isVP()) { if (pull) clearVpHolds(); else drawVp(); return; }
   if (isDS()) { decideStud(pull); return; }
   if (isDH()) { decideHoldem(pull ? 'pass' : 'primary'); return; }
   if (isD3()) { decideDesert(pull); return; }
@@ -1095,6 +1104,7 @@ function showResult() {
 }
 
 function nextHand() {
+  if (isVP()) { nextVp(); return; }
   if (isDS()) { nextStud(); return; }
   if (isDH()) { nextHoldem(); return; }
   if (isD3()) { nextDesert(); return; }
@@ -1107,6 +1117,7 @@ function nextHand() {
 }
 
 function rebuy() {
+  if (isVP()) { vp.rebuy(startBankroll); game.bankroll = vp.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
   if (isDS()) { ds.rebuy(startBankroll); game.bankroll = ds.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
   if (isDH()) { dh.rebuy(startBankroll); game.bankroll = dh.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
   if (isD3()) { d3.rebuy(startBankroll); game.bankroll = d3.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
@@ -1122,6 +1133,15 @@ function rebuy() {
 function canReset(): boolean { return !busy; }
 function resetBankroll() {
   if (!canReset()) return;
+  if (isVP()) {
+    vp.bankroll = startBankroll;
+    vp.resetRound();
+    game.bankroll = vp.bankroll;
+    clearTable();
+    save();
+    refresh();
+    return;
+  }
   if (isDS()) {
     ds.bankroll = startBankroll;
     ds.resetRound();
@@ -1198,6 +1218,7 @@ function setTableLevel(n: number) {
 }
 
 function setUnit(u: number) {
+  if (isVP()) { if (!busy && vp.setUnit(u)) { game.unit = vp.unit; sfx.chip(); refresh(); } return; }
   if (isDS()) { if (!busy && ds.setUnit(u)) { game.unit = ds.unit; sfx.chip(); refresh(); } return; }
   if (isDH()) { if (!busy && dh.setUnit(u)) { game.unit = dh.unit; sfx.chip(); refresh(); } return; }
   if (isD3()) { if (!busy && d3.setUnit(u)) { game.unit = d3.unit; sfx.chip(); refresh(); } return; }
@@ -1206,7 +1227,7 @@ function setUnit(u: number) {
 }
 
 function setHands(n: number) {
-  if (isD3() || isDH() || isDS()) return;
+  if (isD3() || isDH() || isDS() || isVP()) return;
   if (busy) return;
   if (game.setHandCount(n)) { sfx.chip(); drawFeltMarks(game.handCount); refresh(); }
 }
@@ -1234,8 +1255,9 @@ function act(a: Action) {
     case 'reset': resetBankroll(); break;
     case 'vrSettings': if (panelOpen && panelTab === 'settings') closePanel(); else openPanel('settings'); refresh(); break;
     case 'bet3': if (isDH()) decideHoldem('bet3'); break;
-    case 'vrSideBets': if (isDS()) { toggleBonus(); break; } if (isDH()) { toggleTrips(); break; } if (isD3()) { toggleCactus(); break; } if (panelOpen && panelTab === 'side') closePanel(); else openPanel('side'); refresh(); break;
+    case 'vrSideBets': if (isVP()) { setVpCoins(vp.coins >= 5 ? 1 : vp.coins + 1); break; } if (isDS()) { toggleBonus(); break; } if (isDH()) { toggleTrips(); break; } if (isD3()) { toggleCactus(); break; } if (panelOpen && panelTab === 'side') closePanel(); else openPanel('side'); refresh(); break;
     case 'vrCoach': cycleCoach(); break;
+    case 'hold0': case 'hold1': case 'hold2': case 'hold3': case 'hold4': toggleVpHold(Number(a.slice(4))); break;
     default:
       if (a.startsWith('side:')) {
         const id = a.slice(5) as SideBetId;
@@ -1356,7 +1378,12 @@ function toggleCactus() {
 // refund chips still in play, then put the current mode back in its betting phase
 function abandonCurrentRound(): number {
   let refund = 0;
-  if (isDS()) {
+  if (isVP()) {
+    refund = vp.abandonRefund();
+    vp.bankroll += refund;
+    vp.resetRound();
+    game.bankroll = vp.bankroll;
+  } else if (isDS()) {
     refund = ds.abandonRefund();
     ds.bankroll += refund;
     ds.resetRound();
@@ -1401,9 +1428,15 @@ function setGameMode(next: GameModeId, announce = true) {
   if (gameMode === 'desert-3card') game.bankroll = d3.bankroll;
   if (gameMode === 'desert-holdem') game.bankroll = dh.bankroll;
   if (gameMode === 'desert-5stud') game.bankroll = ds.bankroll;
-  const prevUnit = gameMode === 'desert-3card' ? d3.unit : gameMode === 'desert-holdem' ? dh.unit : gameMode === 'desert-5stud' ? ds.unit : game.unit;
+  if (gameMode === 'jacks-or-better') game.bankroll = vp.bankroll;
+  const prevUnit = gameMode === 'desert-3card' ? d3.unit : gameMode === 'desert-holdem' ? dh.unit : gameMode === 'desert-5stud' ? ds.unit : gameMode === 'jacks-or-better' ? vp.unit : game.unit;
   gameMode = next;
-  if (isD3()) {
+  if (isVP()) {
+    vp.bankroll = game.bankroll;
+    vp.unit = prevUnit;
+    game.unit = prevUnit;
+    vp.resetRound();
+  } else if (isD3()) {
     d3.bankroll = game.bankroll;
     d3.unit = game.unit;
     d3.resetRound();
@@ -1434,13 +1467,15 @@ function setGameMode(next: GameModeId, announce = true) {
   save();
   if (announce) sfx.click();
   if (refund > 0) {
-    if (isDS()) ds.message = 'switched to Desert 5-Card Stud · ' + money(refund) + ' in-play chips returned';
+    if (isVP()) vp.message = 'switched to Jacks or Better · ' + money(refund) + ' in-play chips returned';
+    else if (isDS()) ds.message = 'switched to Desert 5-Card Stud · ' + money(refund) + ' in-play chips returned';
     else if (isDH()) dh.message = "switched to Desert Hold'em · " + money(refund) + ' in-play chips returned';
     else if (isD3()) d3.message = 'switched to Desert 3-Card · ' + money(refund) + ' in-play chips returned';
     else game.message = 'switched to Hold & Pull · ' + money(refund) + ' in-play chips returned';
   }
   dhGrade = null;
   dsGrade = null;
+  vpGrade = null;
   refresh();
   renderModePickers();
   renderPaytableForMode();
@@ -1484,7 +1519,30 @@ function renderPaytableForMode() {
   let extra = document.getElementById('paytable-d3');
   let extraH = document.getElementById('paytable-dh');
   let extraS = document.getElementById('paytable-ds');
-  const holdBits = [...sheet.children].filter((el) => el.id !== 'paytable-d3' && el.id !== 'paytable-dh' && el.id !== 'paytable-ds' && el.id !== 'paytable-close') as HTMLElement[];
+  let extraV = document.getElementById('paytable-vp');
+  const holdBits = [...sheet.children].filter((el) => el.id !== 'paytable-d3' && el.id !== 'paytable-dh' && el.id !== 'paytable-ds' && el.id !== 'paytable-vp' && el.id !== 'paytable-close') as HTMLElement[];
+  if (extraV) extraV.hidden = true;
+  if (isVP()) {
+    for (const el of holdBits) el.hidden = true;
+    if (extra) extra.hidden = true;
+    if (extraH) extraH.hidden = true;
+    if (extraS) extraS.hidden = true;
+    if (!extraV) {
+      extraV = document.createElement('div');
+      extraV.id = 'paytable-vp';
+      sheet.insertBefore(extraV, $('paytable-close'));
+    }
+    extraV.hidden = false;
+    const rows: [string, VPRankName][] = [['Royal Flush', 'royal'], ['Straight Flush', 'straight-flush'], ['Four of a Kind', 'four'], ['Full House', 'full-house'], ['Flush', 'flush'], ['Straight', 'straight'], ['Three of a Kind', 'three'], ['Two Pair', 'two-pair'], ['Jacks or Better (pair of J, Q, K, A)', 'jacks-or-better'], ['Low pair or nothing', 'high-card']];
+    const col = (n: number) => vp.coins === n ? ' class="vpcol-on"' : '';
+    extraV.innerHTML = '<h2>Jacks or Better</h2>'
+      + '<p>Classic full-pay 9/6 video poker. Bet 1 to 5 coins (each coin is the selected chip). DEAL gives you 5 cards. Tap cards to HOLD them, then DRAW to replace the rest. The final hand pays the coins below (your bet included).</p>'
+      + '<table><tr><th>Hand</th>' + [1, 2, 3, 4, 5].map((n) => '<th' + col(n) + '>' + n + ' coin' + (n > 1 ? 's' : '') + '</th>').join('') + '</tr>'
+      + rows.map(([name, r]) => '<tr><td>' + name + '</td>' + [1, 2, 3, 4, 5].map((n) => '<td' + col(n) + '>' + payoutCoins(r, n) + '</td>').join('') + '</tr>').join('')
+      + '</table>'
+      + '<p>Coins returned per hand, stake included. The Royal Flush pays 800 per coin at 5 coins, so bet MAX 5 for the full bonus. Currently betting ' + vp.coins + ' coin' + (vp.coins === 1 ? '' : 's') + '.</p>';
+    return;
+  }
   if (extraH) extraH.hidden = true;
   if (extraS) extraS.hidden = true;
   if (isDS()) {
@@ -2009,6 +2067,7 @@ function updateDesertTray() {
 
 
 let dhPhaseBeforeGesture = 'betting';
+let vpGesturePhaseBefore = 'betting';
 function holdemButtonsFor(phase: string): { ride: string } {
   if (phase === 'preflop') return { ride: 'BET 4×' };
   if (phase === 'flop') return { ride: 'BET 2×' };
@@ -2788,7 +2847,446 @@ function refreshStud() {
 }
 
 
+// ---------- Jacks or Better table (video poker) ----------
+const vp = new JacksOrBetterGame();
+const VP_POS = [-0.22, -0.11, 0, 0.11, 0.22].map((x) => ({ x, z: 0.02 }));
+const vpView = (i: number) => dsPlayerView(i);
+const VP_CIRCLE = { x: 0, z: 0.3, label: '', caption: 'BET', captionAbove: true, captionDx: 0 };
+const vpHoldBadges: THREE.Sprite[] = [];
+const vpHintRings: THREE.Mesh[] = [];
+for (let i = 0; i < 5; i++) {
+  const b = labelSprite(256, 96);
+  b.scale.set(0.075, 0.028, 1);
+  b.visible = false;
+  vpHoldBadges.push(b);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.062, 32), new THREE.MeshBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  scene.add(ring);
+  vpHintRings.push(ring);
+}
+function setBadgeText(s: THREE.Sprite, text: string, bg: string, fg: string) {
+  const c = s.userData.canvas as HTMLCanvasElement;
+  if (s.userData.text === text) return;
+  s.userData.text = text;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 96);
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.roundRect(3, 3, 250, 90, 40); ctx.fill();
+  ctx.lineWidth = 6; ctx.strokeStyle = '#fff4c8';
+  ctx.beginPath(); ctx.roundRect(3, 3, 250, 90, 40); ctx.stroke();
+  ctx.fillStyle = fg; ctx.font = 'bold 58px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 50);
+  (s.material.map as THREE.Texture).needsUpdate = true;
+}
+// 5 VR HOLD pads on the felt, one in front of each card
+const vpHoldPads: Btn3D[] = [0, 1, 2, 3, 4].map((i) => makeButton(('hold' + i) as Action, 'HOLD', 'dark', VP_POS[i].x, 0.8, 0.27, 0.1, 0.055));
+for (const p of vpHoldPads) p.mesh.visible = false;
+
+function drawVpFelt() {
+  const slots = VP_POS.map((p) => ({ x: p.x, z: p.z, w: CARD_W + 0.008, h: CARD_H + 0.012 }));
+  const mat = feltMarks.material as THREE.MeshBasicMaterial;
+  mat.map?.dispose();
+  mat.map = feltTexture([VP_CIRCLE], slots);
+  mat.needsUpdate = true;
+}
+
+function clearVpViews() {
+  for (const b of vpHoldBadges) b.visible = false;
+  for (const r of vpHintRings) r.visible = false;
+}
+
+function updateVpChips() {
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const sc = new THREE.Vector3(1, 1, 1);
+  const pos = new THREE.Vector3();
+  const col = new THREE.Color();
+  let n = 0;
+  for (let i = 0; i < 9; i++) chipLabels[i].visible = false;
+  if (vp.phase !== 'betting' && vp.bet > 0) {
+    const perStack = Math.min(5, vp.coins);
+    for (let k = 0; k < perStack; k++) {
+      const y = FELT_Y + 0.0018 + k * 0.0036;
+      m.compose(pos.set(VP_CIRCLE.x, y, VP_CIRCLE.z), q, sc);
+      chipMesh.setMatrixAt(n, m);
+      chipMesh.setColorAt(n, col.setHex(CHIP_COLORS[vp.unit] ?? 0x1f8f4e));
+      m.compose(pos.set(VP_CIRCLE.x, y + 0.0006, VP_CIRCLE.z), q, sc);
+      chipStripe.setMatrixAt(n, m);
+      n++;
+    }
+    const lbl = chipLabels[0];
+    lbl.visible = true;
+    lbl.scale.set(0.06, 0.03, 1);
+    lbl.position.set(VP_CIRCLE.x, FELT_Y + 0.03 + perStack * 0.0036, VP_CIRCLE.z + 0.062);
+    setLabel(lbl, money(vp.bet));
+  }
+  chipMesh.count = n; chipStripe.count = n;
+  chipMesh.instanceMatrix.needsUpdate = true; chipStripe.instanceMatrix.needsUpdate = true;
+  if (chipMesh.instanceColor) chipMesh.instanceColor.needsUpdate = true;
+}
+
+// HOLD badges + Learn hint rings follow the cards
+function updateVpMarkers() {
+  const live = isVP() && vp.cards.length === 5 && vp.phase !== 'betting' && !busy;
+  const learn = live && vp.holding && coachOn() && coachMode === 'learn';
+  const ev = learn ? currentVPCoachEval() : null;
+  for (let i = 0; i < 5; i++) {
+    const v = vpView(i);
+    const held = live && vp.held[i];
+    const wantLift = held ? 0.012 : 0;
+    if (v.lift !== wantLift && v.root.visible) { v.root.position.y += wantLift - v.lift; v.lift = wantLift; }
+    const badge = vpHoldBadges[i];
+    badge.visible = Boolean(held && v.root.visible);
+    if (badge.visible) {
+      setBadgeText(badge, 'HOLD', '#c8321e', '#fff6d8');
+      badge.position.set(VP_POS[i].x, FELT_Y + 0.1, VP_POS[i].z - 0.085);
+    }
+    const ring = vpHintRings[i];
+    ring.visible = Boolean(ev && ev.bestHoldIndices.includes(i) && v.root.visible);
+    if (ring.visible) ring.position.set(VP_POS[i].x, FELT_Y + 0.003, VP_POS[i].z);
+  }
+  const showPads = isVP() && vp.holding && !busy && inVr();
+  vpHoldPads.forEach((p, i) => refreshButton(p, vp.held[i] ? 'HELD' : 'HOLD', showPads, showPads, vp.held[i]));
+}
+
+function dealVp() {
+  if (busy) return;
+  if (vp.phase === 'showdown') vp.nextHand();
+  if (!vp.deal()) { refresh(); return; }
+  game.bankroll = vp.bankroll;
+  sfx.chip();
+  busy = true;
+  lastGrade = null;
+  vpGrade = null;
+  save();
+  clearTable();
+  drawFeltMarks(game.handCount);
+  vp.cards.forEach((card, i) => flyCard(vpView(i), card, { ...VP_POS[i], rot: 0, scale: 1.15 }, true, i * 0.09));
+  tween(0.01, () => {}, 5 * 0.09 + 0.75, () => { busy = false; refresh(); });
+  refresh();
+}
+
+function toggleVpHold(i: number) {
+  if (!isVP() || busy || !vp.holding) return;
+  if (vp.toggleHold(i)) { sfx.click(); refresh(); }
+}
+
+function clearVpHolds() {
+  if (!isVP() || busy || !vp.holding) return;
+  if (vp.clearHolds()) { sfx.click(); refresh(); }
+}
+
+function applyVpHint() {
+  if (!isVP() || busy || !vp.holding || !coachOn() || coachMode !== 'learn') return;
+  const ev = currentVPCoachEval();
+  if (!ev) return;
+  vp.setHoldMask(ev.bestMask);
+  sfx.click();
+  refresh();
+}
+
+function drawVp() {
+  if (!isVP() || busy || !vp.holding) return;
+  const mask = vp.holdMask;
+  gradeVpDecision(mask);
+  const before = vp.cards.slice();
+  if (!vp.draw()) return;
+  game.bankroll = vp.bankroll;
+  save();
+  busy = true;
+  let d = 0;
+  for (let i = 0; i < 5; i++) {
+    if (vp.held[i]) continue;
+    const v = vpView(i);
+    const card = vp.cards[i];
+    void before;
+    tween(0.16, (k) => { v.flip.rotation.z = Math.PI * ease(k); }, d * 0.1, () => {
+      v.setCard(card);
+      tween(0.16, (k) => { v.flip.rotation.z = Math.PI * (1 - ease(k)); }, 0, () => { v.faceUp = true; sfx.card(); });
+    });
+    d++;
+  }
+  refresh();
+  tween(0.01, () => {}, d * 0.1 + 0.4, () => {
+    busy = false;
+    const net = vp.roundNet;
+    if ((vp.result?.coinsWon ?? 0) > vp.coins) sfx.win((vp.result?.rank === 'royal') || (vp.result?.coinsWon ?? 0) >= 25 * vp.coins);
+    else if (net < 0 && (vp.result?.coinsWon ?? 0) === 0) sfx.lose();
+    refresh();
+  });
+}
+
+function nextVp() {
+  if (busy || vp.phase !== 'showdown') return;
+  vp.nextHand();
+  clearTable();
+  sfx.click();
+  refresh();
+}
+
+function setVpCoins(n: number) {
+  if (!isVP() || busy) return;
+  if (vp.phase === 'showdown') vp.nextHand();
+  if (vp.setCoins(n)) { sfx.chip(); clearTable(); refresh(); }
+}
+
+// ---------- Jacks or Better coach (exact EV over all 32 hold masks) ----------
+let vpGrade: DecisionRecord | null = null;
+let vpCoachCache: { sig: string; ev: VPCoachEval } | null = null;
+function currentVPCoachEval(): VPCoachEval | null {
+  if (!isVP() || !vp.holding || vp.dealt.length !== 5) return null;
+  const sig = vp.dealt.map(cardText).join('') + '|' + vp.coins;
+  if (vpCoachCache && vpCoachCache.sig === sig) return vpCoachCache.ev;
+  const ev = evaluateJacksOrBetter(vp.dealt, vp.coins);
+  vpCoachCache = { sig, ev };
+  return ev;
+}
+function gradeVpDecision(mask: number) {
+  if (!coachOn() || coachMode !== 'quiz') return;
+  const ev = currentVPCoachEval();
+  if (!ev) return;
+  const chosen = ev.evForMask(mask);
+  const lost = Math.max(0, ev.bestEv - chosen);
+  const ok = lost < 1e-9;
+  vpGrade = {
+    t: new Date().toISOString(), spot: 'center', bet: 1, cards: vp.dealt.map(cardText).join(' '),
+    choice: maskLabel(vp.dealt, mask) as unknown as Choice, optimal: ev.bestLabel as unknown as Choice, tie: false, grade: ok ? 'optimal' : 'mistake',
+    evLostUnits: lost, evLostDollars: lost * vp.unit, holdEV: chosen, unit: vp.unit,
+    reason: 'Jacks or Better · you: ' + maskLabel(vp.dealt, mask) + ' · best: ' + ev.bestLabel,
+  };
+  lastGrade = vpGrade;
+  recordDecision(stats, vpGrade);
+  saveStats();
+}
+function vpLearnText(ev: VPCoachEval): string { return 'Coach: ' + ev.bestLabel + ' · EV ' + ev.bestEv.toFixed(2) + ' coins'; }
+function vpGradeText(g: DecisionRecord): string {
+  if (g.grade === 'optimal') return '✓ Optimal · ' + String(g.choice);
+  return '✗ Mistake · best was ' + String(g.optimal) + ' · EV lost ' + g.evLostUnits.toFixed(2) + ' coins (' + money2(g.evLostDollars) + ')';
+}
+
+function updateVPCoachHud() {
+  const bar = $('coach') as HTMLButtonElement;
+  const pullBtn = $('pull'), rideBtn = $('ride'), bet3Btn = $('bet3');
+  pullBtn.classList.remove('coach-hint');
+  rideBtn.classList.remove('coach-hint');
+  bet3Btn.classList.remove('coach-hint');
+  const holding = vp.holding && !busy;
+  let text = '', cls = '';
+  if (coachOn() && coachMode === 'learn' && holding) {
+    const ev = currentVPCoachEval();
+    if (ev) text = vpLearnText(ev);
+  } else if (coachOn() && coachMode === 'quiz') {
+    if (vpGrade && (vp.phase === 'showdown' || busy)) { text = vpGradeText(vpGrade); cls = 'quiz ' + (vpGrade.grade === 'optimal' ? 'good' : 'bad'); }
+    else if (holding) { text = 'Quiz: pick your holds, the grade shows after you draw'; cls = 'quiz'; }
+  }
+  bar.hidden = !text;
+  if (bar.textContent !== text) bar.textContent = text;
+  bar.className = 'coachbar' + (cls ? ' ' + cls : '');
+  bar.dataset.coach = coachMode;
+}
+
+function vpCoachBoardLine(): string {
+  if (!coachOn() || !inVr()) return '';
+  const holding = vp.holding && !busy;
+  if (coachMode === 'learn' && holding) { const ev = currentVPCoachEval(); return ev ? vpLearnText(ev).toUpperCase() : ''; }
+  if (coachMode === 'quiz') {
+    if (vpGrade && vp.phase === 'showdown') return ('QUIZ ' + vpGradeText(vpGrade)).toUpperCase();
+    if (holding) return 'QUIZ: PICK YOUR HOLDS, GRADE SHOWS AFTER YOU DRAW';
+  }
+  return '';
+}
+
+function updateVpTray() {
+  const tray = $('tray');
+  const showIt = !busy && vp.cards.length === 5 && vp.phase !== 'betting';
+  tray.hidden = !showIt;
+  if (!showIt) { traySig = ''; positionTray(); return; }
+  const holding = vp.holding;
+  const learn = holding && coachOn() && coachMode === 'learn';
+  const ev = learn ? currentVPCoachEval() : null;
+  const cols = vp.cards.map((c, i) => {
+    const held = vp.held[i];
+    const hint = Boolean(ev && ev.bestHoldIndices.includes(i));
+    return '<button type="button" class="vpcol' + (held ? ' held' : '') + (hint ? ' hint' : '') + '" data-vp-hold="' + i + '" aria-pressed="' + held + '" aria-label="card ' + (i + 1) + ' ' + rankKey(c) + (held ? ' held' : '') + '"' + (holding ? '' : ' disabled') + '>'
+      + '<span class="vphold">' + (held ? 'HELD' : holding ? 'HOLD' : '&nbsp;') + '</span>'
+      + pcHtml(rankKey(c))
+      + '<span class="vphint">' + (hint ? 'BEST' : '&nbsp;') + '</span>'
+      + '</button>';
+  }).join('');
+  const name = vp.phase === 'showdown' && vp.result ? vp.result.name.toUpperCase() + (vp.result.coinsWon ? ' · ' + vp.result.coinsWon + ' COINS' : '') : evaluateVpName();
+  const html = '<div class="traybox vp"><div class="vprow">' + cols + '</div>'
+    + '<div class="vpfoot"><span class="badge ' + (vp.phase === 'showdown' && vp.result && vp.result.coinsWon > 0 ? 'win' : vp.phase === 'showdown' ? 'lose' : '') + '">' + name + '</span>'
+    + (learn ? '<button type="button" class="small vpapply" data-vp-apply="1">apply hint</button>' : '') + '</div></div>';
+  const sig = 'vp' + vp.phase + html;
+  if (sig !== traySig) {
+    traySig = sig;
+    tray.innerHTML = html;
+    tray.querySelectorAll<HTMLButtonElement>('[data-vp-hold]').forEach((b) => b.addEventListener('click', () => { sfx.unlock(); toggleVpHold(Number(b.dataset.vpHold)); }));
+    tray.querySelector<HTMLButtonElement>('[data-vp-apply]')?.addEventListener('click', () => { sfx.unlock(); applyVpHint(); });
+  }
+  tray.classList.toggle('show', true);
+  positionTray();
+}
+function evaluateVpName(): string {
+  return vp.cards.length === 5 ? VP_NAMES[classifyHand(vp.cards)].toUpperCase() : '';
+}
+
+let vpPillSig = '';
+function updateCoinPills(showBetting: boolean) {
+  const box = $('sidebets');
+  box.hidden = !showBetting;
+  if (!showBetting) { vpPillSig = ''; bonusPillSig = ''; tripsPillSig = ''; cactusPillSig = ''; sidePillSig = ''; box.innerHTML = ''; return; }
+  const sig = 'coins:' + vp.coins + ':' + vp.unit + ':' + (busy ? 1 : 0) + ':' + vp.phase;
+  if (sig === vpPillSig) return;
+  vpPillSig = sig;
+  bonusPillSig = ''; tripsPillSig = ''; cactusPillSig = ''; sidePillSig = '';
+  box.innerHTML = '';
+  const lbl = document.createElement('span');
+  lbl.className = 'hlbl';
+  lbl.textContent = 'coins';
+  box.appendChild(lbl);
+  for (let n = 1; n <= 5; n++) {
+    const b = document.createElement('button');
+    b.className = 'sbpill coinpill' + (vp.coins === n ? ' on' : '');
+    b.dataset.coins = String(n);
+    b.disabled = busy;
+    b.textContent = n === 5 ? 'MAX 5' : String(n);
+    b.setAttribute('aria-label', 'bet ' + n + ' coin' + (n === 1 ? '' : 's'));
+    b.setAttribute('aria-pressed', String(vp.coins === n));
+    b.addEventListener('click', () => { sfx.unlock(); setVpCoins(n); });
+    box.appendChild(b);
+  }
+}
+
+const VP_BOARD_ROWS: [string, string][] = [
+  ['Royal Flush (5 coins)', '4000'],
+  ['Royal Flush (1 coin)', '250'],
+  ['Straight Flush', '50'],
+  ['Four of a Kind', '25'],
+  ['Full House', '9'],
+  ['Flush', '6'],
+  ['Straight', '4'],
+  ['Three of a Kind', '3'],
+  ['Two Pair', '2'],
+  ['Jacks or Better', '1'],
+];
+
+function refreshVp() {
+  const p = vp.phase;
+  const betting = p === 'betting';
+  const holding = p === 'hold';
+  const show = p === 'showdown';
+  const rebuyNeeded = vp.needsRebuy;
+  const vr = inVr();
+  game.bankroll = vp.bankroll;
+
+  $('bankroll').textContent = money(vp.bankroll);
+  $('stake').textContent = money(betting ? 0 : vp.bet);
+  updateCoinPills((betting || show) && !rebuyNeeded);
+  let status = vp.message;
+  if (busy && holding) status = 'dealing…';
+  if (busy && show) status = 'drawing…';
+  $('status').textContent = status;
+
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#chips .chip')) {
+    const u = Number(b.dataset.unit);
+    b.classList.toggle('sel', u === vp.unit);
+    b.disabled = holding || busy;
+  }
+  const dealBtn = $('deal') as HTMLButtonElement;
+  dealBtn.hidden = !(betting || show) || rebuyNeeded;
+  dealBtn.textContent = 'deal ' + money(vp.wager);
+  dealBtn.disabled = busy || !vp.canDeal;
+  const pullBtn = $('pull') as HTMLButtonElement, rideBtn = $('ride') as HTMLButtonElement, bet3Btn = $('bet3') as HTMLButtonElement;
+  pullBtn.hidden = !holding; rideBtn.hidden = !holding;
+  bet3Btn.hidden = true; hideBet3Button();
+  pullBtn.disabled = busy; rideBtn.disabled = busy;
+  pullBtn.textContent = 'clear holds';
+  rideBtn.textContent = 'draw';
+  const nextBtn = $('next') as HTMLButtonElement, rebuyBtn = $('rebuy') as HTMLButtonElement;
+  nextBtn.hidden = true;
+  rebuyBtn.hidden = !(rebuyNeeded && !busy);
+  ($('mute') as HTMLButtonElement).textContent = sfx.muted ? 'sfx off' : 'sfx on';
+  ($('reset-settings') as HTMLButtonElement).disabled = !canReset();
+  const startTxt = money(startBankroll);
+  if (($('reset') as HTMLButtonElement).textContent !== 'reset ' + startTxt) {
+    $('reset').textContent = 'reset ' + startTxt;
+    $('reset-settings').textContent = 'reset chips (' + startTxt + ')';
+    $('rebuy').textContent = 'rebuy ' + startTxt;
+  }
+  ($('reset') as HTMLButtonElement).disabled = !canReset();
+  updateMusicHud();
+  ($('hands') as HTMLElement).hidden = true;
+
+  for (const b of buttons) {
+    switch (b.action) {
+      case 'unit5': case 'unit25': case 'unit100': {
+        const u = Number(b.action.slice(4));
+        refreshButton(b, '$' + u, true, !holding && !busy, u === vp.unit);
+        break;
+      }
+      case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
+      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
+      case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
+      case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
+      case 'reset': refreshButton(b, 'RESET ' + (startBankroll >= 1000 ? '$' + startBankroll / 1000 + 'K' : money(startBankroll)), renderer.xr.isPresenting, canReset()); break;
+      case 'hands1': case 'hands2': case 'hands3': refreshButton(b, b.action.slice(5) + 'H', false); break;
+      case 'deal': refreshButton(b, (show ? 'DEAL ' : 'DEAL ') + money(vp.wager), (betting || show) && !rebuyNeeded, vp.canDeal); break;
+      case 'pull': refreshButton(b, 'CLEAR HOLDS', holding, !busy); break;
+      case 'ride': refreshButton(b, 'DRAW', holding, !busy); break;
+      case 'bet3': refreshButton(b, b.label, false); break;
+      case 'next': refreshButton(b, 'NEXT HAND', false); break;
+      case 'rebuy': refreshButton(b, 'REBUY ' + money(startBankroll), rebuyNeeded && !busy); break;
+      case 'vrSettings': refreshButton(b, 'SETTINGS', vr, true, panelOpen && panelTab === 'settings'); break;
+      case 'vrSideBets': refreshButton(b, 'COINS ' + vp.coins, vr, (betting || show) && !busy, vp.coins === 5); break;
+      case 'vrCoach': refreshButton(b, 'COACH ' + (proUnlocked() ? coachMode.toUpperCase() : 'OFF'), vr, true, coachOn()); break;
+      default:
+        if (String(b.action).startsWith('side:')) refreshButton(b, b.label, false);
+    }
+  }
+  for (const id of SIDE_BET_IDS) refreshSidePad(sidePads.get(id)!, id, false);
+  if (panelOpen && !vr) closePanel();
+  panelMesh.visible = panelOpen && vr;
+  drawPanel();
+
+  let head = 'JACKS OR BETTER · PICK COINS, THEN DEAL';
+  let detail = vp.coins + ' coin' + (vp.coins === 1 ? '' : 's') + ' × ' + money(vp.unit) + ' = ' + money(vp.wager) + '  ·  bankroll ' + money(vp.bankroll);
+  let highlight: string | null = null;
+  if (holding && !busy) {
+    head = 'TAP CARDS TO HOLD, THEN DRAW';
+    detail = evaluateVpName() + '  ·  bet ' + money(vp.bet) + ' (' + vp.coins + ' coins)';
+  }
+  if (show && !busy && vp.result) {
+    head = vp.result.coinsWon > 0 ? vp.result.name.toUpperCase() + '  ·  ' + vp.result.coinsWon + ' COINS  ·  +' + money(vp.result.won) : vp.result.name.toUpperCase() + '  ·  NO WIN';
+    highlight = vp.result.coinsWon > 0 ? vp.result.name : null;
+    const net = vp.roundNet;
+    detail = 'net ' + (net >= 0 ? '+' : '−') + money(Math.abs(net)) + '  ·  bankroll ' + money(vp.bankroll) + '  ·  press deal';
+  }
+  if (rebuyNeeded && (betting || show)) { head = 'OUT OF CHIPS'; detail = 'press rebuy'; }
+  else if ((betting || show) && !vp.canDeal && !rebuyNeeded) { head = 'NOT ENOUGH CHIPS FOR ' + vp.coins + ' COINS'; detail = 'lower the coins or the chip, or reset chips'; }
+  board.draw(head, detail, highlight, 'JACKS OR BETTER  ·  9/6 VIDEO POKER', VP_BOARD_ROWS);
+  updateCoachStrip(vpCoachBoardLine());
+  updateVPCoachHud();
+  banner.hidden = true;
+  updateVpTray();
+  updateVpMarkers();
+  renderModePickers();
+}
+
+// tap / click a 3D card to toggle HOLD (desktop + phone)
+function pickVpCard(clientX: number, clientY: number): number {
+  if (!isVP() || busy || !vp.holding) return -1;
+  const rect = canvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1), camera);
+  const meshes = [0, 1, 2, 3, 4].map((i) => vpView(i).front);
+  const hits = ray.intersectObjects(meshes, false);
+  return hits.length ? meshes.indexOf(hits[0].object as THREE.Mesh) : -1;
+}
+
 function refresh() {
+  if (isVP()) { refreshVp(); return; }
   if (isDS()) { refreshStud(); return; }
   if (isDH()) { refreshHoldem(); return; }
   if (isD3()) { refreshDesert(); ($('bet3') as HTMLButtonElement).hidden = true; hideBet3Button(); return; }
@@ -3092,6 +3590,7 @@ function endPointer(e: PointerEvent, cancelled: boolean) {
       if (pid === null) return; // tapped the open panel but not on a control
       const b = pickButton(e.clientX, e.clientY);
       if (b) { pressFeedback(b); act(b.action); }
+      else { const ci = pickVpCard(e.clientX, e.clientY); if (ci >= 0) { sfx.unlock(); toggleVpHold(ci); } }
     }
     gesture = null;
     pinch = null;
@@ -3515,7 +4014,7 @@ function panelButton(ctx: CanvasRenderingContext2D, id: string, x: number, y: nu
 function drawPanel(force = false) {
   if (!panelOpen) return;
   const ms = music.state();
-  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn, ds.phase, ds.bonusOn]);
+  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn, ds.phase, ds.bonusOn, vp.phase, vp.coins, vp.holdMask]);
   if (!force && sig === panelSig) return;
   panelSig = sig;
   panelRegions = [];
@@ -3577,7 +4076,16 @@ function drawPanel(force = false) {
     {
       const modes = switchableModes();
       const x0 = 250, avail = PANEL_W - 44 - x0, gap = 20;
-      if (modes.length >= 4) {
+      if (modes.length >= 5) {
+        // 2 clean rows, 3 on top and 2 below (short names, no clipping) between the tabs (end 212) and the coach row (start 282)
+        const w3 = (avail - gap * 2) / 3;
+        modes.forEach((m, i) => {
+          const row = i < 3 ? 0 : 1, col = i < 3 ? i : i - 3;
+          const rowW = row === 0 ? 3 : modes.length - 3;
+          const off = row === 1 ? ((3 - rowW) * (w3 + gap)) / 2 : 0;
+          panelButton(ctx, 'mode:' + m.id, x0 + off + col * (w3 + gap), 214 + row * 34, w3, 31, m.short, { active: gameMode === m.id, font: 22, disabled: busy });
+        });
+      } else if (modes.length >= 4) {
         // 2 clean rows of 2 (full names, no clipping) between the tabs (end 212) and the coach row (start 282)
         const w2 = (avail - gap) / 2;
         modes.forEach((m, i) => panelButton(ctx, 'mode:' + m.id, x0 + (i % 2) * (w2 + gap), 214 + Math.floor(i / 2) * 34, w2, 31, m.name.toUpperCase(), { active: gameMode === m.id, font: 24, disabled: busy }));
@@ -3827,6 +4335,7 @@ function updateGestureToast() {
 }
 
 function gesturePhase(): 'betting' | 'decision1' | 'decision2' | 'showdown' {
+  if (isVP()) return vp.holding ? 'decision1' : 'betting';
   if (isDS()) return ds.deciding ? 'decision1' : ds.phase === 'showdown' ? 'showdown' : 'betting';
   if (isDH()) return dh.deciding ? 'decision1' : dh.phase === 'showdown' ? 'showdown' : 'betting';
   if (!isD3()) return game.phase;
@@ -3835,6 +4344,12 @@ function gesturePhase(): 'betting' | 'decision1' | 'decision2' | 'showdown' {
 }
 
 function gestureCheatLines(): string[] {
+  if (isVP()) return [
+    'OK SIGN  (betting):  DEAL   ·   (holding):  DRAW',
+    'THUMBS UP:  DRAW  (or DEAL while betting)',
+    'THUMBS DOWN  (holding):  CLEAR HOLDS',
+    'LEFT PALM UP  (look at wrist):  MENU',
+  ];
   if (isDS()) return [
     'THUMBS UP  (decision):  RAISE 2×',
     'THUMBS DOWN  (decision):  FOLD',
@@ -3856,6 +4371,12 @@ function gestureCheatLines(): string[] {
   ];
 }
 function gestureToastText(g: string): string {
+  if (isVP()) {
+    if (g === 'ok') return 'OK  ·  ' + (vpGesturePhaseBefore === 'decision1' ? 'DRAW' : 'DEAL');
+    if (g === 'thumbsUp') return 'THUMBS UP  ·  ' + (vpGesturePhaseBefore === 'decision1' ? 'DRAW' : 'DEAL');
+    if (g === 'thumbsDown') return 'THUMBS DOWN  ·  CLEAR HOLDS';
+    return GESTURE_TOAST[g];
+  }
   if (isDS()) {
     if (g === 'thumbsUp') return 'THUMBS UP  ·  RAISE 2×';
     if (g === 'thumbsDown') return 'THUMBS DOWN  ·  FOLD';
@@ -3875,7 +4396,22 @@ function applyGesture(e: GestureEvent) {
   if (tablePaused) return;
   const phase = gesturePhase();
   dhPhaseBeforeGesture = dh.phase;
+  vpGesturePhaseBefore = phase;
   let acted = false;
+  if (isVP() && gesturesOn && !busy) {
+    if ((e.gesture === 'ok' || e.gesture === 'thumbsUp') && phase === 'decision1') { drawVp(); acted = true; }
+    else if (e.gesture === 'thumbsDown' && phase === 'decision1') { clearVpHolds(); acted = true; }
+    else if ((e.gesture === 'ok' || e.gesture === 'thumbsUp') && phase === 'betting' && vp.canDeal && !vp.needsRebuy) { dealHand(); acted = true; }
+    else if (e.gesture === 'palmUp' && e.hand === 'left') {
+      if (panelOpen) closePanel(); else openPanel('settings');
+      refresh();
+      acted = true;
+    }
+    if (acted) { sfx.click(); showGestureToast(gestureToastText(e.gesture)); }
+    gestureLog.push({ gesture: e.gesture, hand: e.hand, acted, phase, at: Math.round(e.at) });
+    if (gestureLog.length > 40) gestureLog.shift();
+    return;
+  }
   if (gesturesOn && !busy) {
     if (e.gesture === 'thumbsUp' && (phase === 'decision1' || phase === 'decision2')) { decide(false); acted = true; }
     else if (e.gesture === 'thumbsDown' && (phase === 'decision1' || phase === 'decision2')) { decide(true); acted = true; }
@@ -4051,7 +4587,11 @@ function xrSelect(i: number) {
     return;
   }
   const b = hoveredXr[i];
-  if (b && b.enabled) { pressFeedback(b); act(b.action); }
+  if (b && b.enabled) { pressFeedback(b); act(b.action); return; }
+  if (isVP() && !b && vp.holding && !busy && !panelMesh.visible) {
+    const ci = xrVpCard(i);
+    if (ci >= 0) toggleVpHold(ci);
+  }
 }
 // nearest target under a ray: a visible 3D button, or the open VR panel (which blocks buttons behind it)
 function rayTarget(rc: THREE.Raycaster): { button: Btn3D | null; panel: string | null; panelHit: boolean; distance: number } {
@@ -4061,6 +4601,26 @@ function rayTarget(rc: THREE.Raycaster): { button: Btn3D | null; panel: string |
   if (ph.length) return { button: null, panel: panelRegionAt(ph[0]), panelHit: true, distance: ph[0].distance };
   const b = hits.length ? buttons.find((x) => x.mesh === hits[0].object) ?? null : null;
   return { button: b && b.enabled ? b : null, panel: null, panelHit: false, distance: hits.length ? hits[0].distance : 2 };
+}
+// which Jacks or Better card the controller / hand ray i points at (-1 = none)
+const vpXrRay = new THREE.Raycaster();
+function xrVpCard(i: number): number {
+  const ctrl = renderer.xr.getController(i);
+  const hand = renderer.xr.getHand(i) as THREE.XRHandSpace;
+  if (hand.visible && hand.joints['index-finger-tip']) {
+    const tip = hand.joints['index-finger-tip'];
+    const wrist = hand.joints['wrist'];
+    tmpM.copy(tip.matrixWorld);
+    const origin = new THREE.Vector3().setFromMatrixPosition(tmpM);
+    const dir = wrist ? origin.clone().sub(new THREE.Vector3().setFromMatrixPosition(wrist.matrixWorld)).normalize() : new THREE.Vector3(0, 0, -1).transformDirection(tmpM);
+    vpXrRay.set(origin, dir);
+  } else {
+    tmpM.identity().extractRotation(ctrl.matrixWorld);
+    vpXrRay.set(new THREE.Vector3().setFromMatrixPosition(ctrl.matrixWorld), new THREE.Vector3(0, 0, -1).applyMatrix4(tmpM));
+  }
+  const meshes = [0, 1, 2, 3, 4].map((k) => vpView(k).front);
+  const hits = vpXrRay.intersectObjects(meshes, false);
+  return hits.length ? meshes.indexOf(hits[0].object as THREE.Mesh) : -1;
 }
 function updateXrPointers() {
   for (let i = 0; i < 2; i++) {
@@ -4340,13 +4900,14 @@ loadModels().then(() => {
   if (isD3()) { d3.bankroll = game.bankroll; d3.unit = game.unit; d3.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
   if (isDH()) { dh.bankroll = game.bankroll; dh.unit = game.unit; dh.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
   if (isDS()) { ds.bankroll = game.bankroll; ds.unit = game.unit; ds.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
+  if (isVP()) { vp.bankroll = game.bankroll; vp.unit = game.unit; vp.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
   renderModePickers();
   renderPaytableForMode();
   refresh();
   $('loading').hidden = true;
   const api = {
-    state: () => ({ ...(isDS() ? ds.snapshot() : isDH() ? dh.snapshot() : isD3() ? d3.snapshot() : game.snapshot()), gameMode, busy, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, models: { ...modelsLoaded }, muted: sfx.muted, music: music.state(), sideDefaults: { ...DEFAULT_SIDE_ACTIVE }, chipsVisible: chipMesh.count }),
-    rig: (cardsN: string[]) => { if (isDS()) ds.rigged = cardsN.map(parseCard); else if (isDH()) dh.rigged = cardsN.map(parseCard); else if (isD3()) d3.rigged = cardsN.map(parseCard); else game.rigged = cardsN.map(parseCard); },
+    state: () => ({ ...(isVP() ? vp.snapshot() : isDS() ? ds.snapshot() : isDH() ? dh.snapshot() : isD3() ? d3.snapshot() : game.snapshot()), gameMode, busy, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, models: { ...modelsLoaded }, muted: sfx.muted, music: music.state(), sideDefaults: { ...DEFAULT_SIDE_ACTIVE }, chipsVisible: chipMesh.count }),
+    rig: (cardsN: string[]) => { if (isVP()) vp.rigged = cardsN.map(parseCard); else if (isDS()) ds.rigged = cardsN.map(parseCard); else if (isDH()) dh.rigged = cardsN.map(parseCard); else if (isD3()) d3.rigged = cardsN.map(parseCard); else game.rigged = cardsN.map(parseCard); },
     setMode: (m: string) => { setGameMode(parseGameMode(m)); return gameMode; },
     act,
     reset: resetBankroll,
@@ -4389,7 +4950,7 @@ loadModels().then(() => {
     vrPreview: (on: boolean, mr = false) => { setVrPreview(on, mr); return vrUiState(); },
     branding: () => ({ ready: brandingReady, paused: tablePaused, slug: tableConfig.slug ?? null, config: { ...tableConfig }, modes: switchableModes().map((m) => m.id), cta: (document.getElementById('brand-cta') as HTMLAnchorElement | null)?.textContent ?? null }),
     license: () => ({ enforced: LICENSE_ENFORCED, licensed: licensedPro, proUnlocked: proUnlocked(), metaBuild: IS_META_BUILD }),
-    trainer: () => ({ proPreview: proUnlocked(), coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? (isDS() ? 'raise' : isDH() ? 'bet' : isD3() ? 'play' : 'hold') : $('bet3').classList.contains('coach-hint') ? 'bet3' : $('pull').classList.contains('coach-hint') ? (isDS() ? 'fold' : isDH() ? 'pass' : isD3() ? 'fold' : 'pull') : null), evalNow: isDS() ? currentDSCoachEval() : isDH() ? currentDHCoachEval() : isD3() ? currentD3CoachEval() : currentCoachEval() }),
+    trainer: () => ({ proPreview: proUnlocked(), coachMode, coachOn: coachOn(), turbo, startBankroll, stats: { ...stats, accuracy: accuracyPct(stats) }, lastGrade, coachText: ($('coach') as HTMLElement).hidden ? '' : $('coach').textContent, hint: ($('ride').classList.contains('coach-hint') ? (isDS() ? 'raise' : isDH() ? 'bet' : isD3() ? 'play' : 'hold') : $('bet3').classList.contains('coach-hint') ? 'bet3' : $('pull').classList.contains('coach-hint') ? (isDS() ? 'fold' : isDH() ? 'pass' : isD3() ? 'fold' : 'pull') : null), evalNow: isVP() ? currentVPCoachEval() : isDS() ? currentDSCoachEval() : isDH() ? currentDHCoachEval() : isD3() ? currentD3CoachEval() : currentCoachEval() }),
     view: () => ({ mode: viewMode, seat, moving: Boolean(camTween), x: curPos.x, y: curPos.y, z: curPos.z, yaw, pitch, zoom, fov,
       stickVisible: !($('stick') as HTMLElement).hidden, viewbarVisible: getComputedStyle($('viewbar')).display !== 'none' }),
   };

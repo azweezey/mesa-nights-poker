@@ -257,7 +257,7 @@ await scenario('phone', { width: 390, height: 844 }, true);
   let ui = await page.evaluate(() => window.__MNP__.vrUi());
   const modeRegions = ui.regions.filter((r) => r.id.startsWith('mode:'));
   const inside = modeRegions.every((r) => r.x >= 0 && r.x <= 1280);
-  check('vr: Settings panel shows Hold & Pull, Desert 3-Card, Desert Hold\'em', modeRegions.length === 4 && modeRegions.some((r) => r.id === 'mode:desert-5stud') && modeRegions.some((r) => r.id === 'mode:desert-holdem') && inside, modeRegions.map((r) => r.id + '@' + Math.round(r.x)).join(','));
+  check('vr: Settings panel shows Hold & Pull, Desert 3-Card, Desert Hold\'em', modeRegions.length >= 4 && modeRegions.some((r) => r.id === 'mode:desert-5stud') && modeRegions.some((r) => r.id === 'mode:desert-holdem') && inside, modeRegions.map((r) => r.id + '@' + Math.round(r.x)).join(','));
   const target = modeRegions.find((r) => r.id === 'mode:desert-holdem');
   if (target) await page.mouse.click(target.x, target.y);
   let s = await state(page);

@@ -99,7 +99,7 @@ async function scenario(label, viewport, mobile) {
   const modes = await page.$$eval('#mode-picker button', (bs) => bs.map((b) => b.dataset.mode + ':' + b.textContent.trim()));
   const modeBoxes = await page.$$eval('#mode-picker button', (bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return { id: b.dataset.mode, l: r.left, r: r.right, t: r.top, b: r.bottom, clip: b.scrollWidth > b.clientWidth + 1 }; }));
   const inView = modeBoxes.every((m) => m.l >= -1 && m.r <= viewport.width + 1 && !m.clip);
-  check(label + ': Settings Game Mode lists all 4 ready modes', modes.length === 4 && ['hold-pull', 'desert-3card', 'desert-holdem', 'desert-5stud'].every((id) => modes.some((m) => m.startsWith(id + ':'))) && modes.includes('desert-5stud:Desert 5-Card Stud'), modes.join(', '));
+  check(label + ': Settings Game Mode lists all 5 ready modes', modes.length === 5 && ['hold-pull', 'desert-3card', 'desert-holdem', 'desert-5stud'].every((id) => modes.some((m) => m.startsWith(id + ':'))) && modes.includes('desert-5stud:Desert 5-Card Stud'), modes.join(', '));
   check(label + ': all 4 mode buttons on screen, no clipped labels', inView, JSON.stringify(modeBoxes.map((m) => m.id)));
   await page.click('#mode-picker button[data-mode="desert-5stud"]');
   await page.click('#settings-close');
@@ -231,7 +231,7 @@ await scenario('phone', { width: 390, height: 844 }, true);
   const perRow = rows.map((y) => modeRegions.filter((r) => Math.round(r.y) === y).length);
   const inside = modeRegions.every((r) => r.x > 0 && r.x < 1280 && r.y > 0 && r.y < 800);
   const overlap = modeRegions.some((a, i) => modeRegions.some((b, j) => i !== j && Math.abs(a.x - b.x) < 20 && Math.abs(a.y - b.y) < 8));
-  check('vr: Settings panel shows all 4 mode buttons in 2 rows of 2, on screen, no overlap', modeRegions.length === 4 && modeRegions.some((r) => r.id === 'mode:desert-5stud') && inside && rows.length === 2 && perRow.every((n) => n === 2) && !overlap, modeRegions.map((r) => r.id + '@' + Math.round(r.x) + ',' + Math.round(r.y)).join(' '));
+  check('vr: Settings panel shows all 5 mode buttons in 2 rows (3 + 2), on screen, no overlap', modeRegions.length === 5 && modeRegions.some((r) => r.id === 'mode:desert-5stud') && inside && rows.length === 2 && perRow[0] === 3 && perRow[1] === 2 && !overlap, modeRegions.map((r) => r.id + '@' + Math.round(r.x) + ',' + Math.round(r.y)).join(' '));
   const target = modeRegions.find((r) => r.id === 'mode:desert-5stud');
   if (target) await page.mouse.click(target.x, target.y);
   let s = await state(page);

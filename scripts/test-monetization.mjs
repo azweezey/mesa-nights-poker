@@ -61,9 +61,10 @@ check('non-object config -> default active', B.sanitizeTableConfig(null).active 
 const ready = M.readyModes();
 check('no allowedModes -> all ready modes', B.allowedReadyModes(ready).length === ready.length);
 check('allowedModes [desert-3card] -> only desert-3card', JSON.stringify(B.allowedReadyModes(ready, ['desert-3card']).map((m) => m.id)) === '["desert-3card"]');
-check('allowedModes drops unknown/unready ids', JSON.stringify(B.allowedReadyModes(ready, ['hold-pull', 'jacks-or-better', 'nope']).map((m) => m.id)) === '["hold-pull"]');
+check('allowedModes drops unknown/unready ids', JSON.stringify(B.allowedReadyModes(ready, ['hold-pull', 'jacks-or-better', 'nope']).map((m) => m.id)) === '["hold-pull","jacks-or-better"]');
 check('allowedModes keeps ready desert-5stud', JSON.stringify(B.allowedReadyModes(ready, ['hold-pull', 'desert-5stud']).map((m) => m.id)) === '["hold-pull","desert-5stud"]');
-check('allowedModes with no ready match -> ignored', B.allowedReadyModes(ready, ['jacks-or-better']).length === ready.length);
+check('allowedModes with no ready match -> ignored', B.allowedReadyModes(ready, ['not-a-mode']).length === ready.length);
+check('allowedModes keeps ready jacks-or-better', JSON.stringify(B.allowedReadyModes(ready, ['jacks-or-better']).map((m) => m.id)) === '["jacks-or-better"]');
 
 // ---------- fetch fallback ----------
 const okFetch = async (url, init) => {
@@ -146,7 +147,7 @@ if (fs.existsSync(workerLic)) {
 
 // service worker version + bypass
 const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
-check('sw VERSION mnp-v10', sw.includes("const VERSION = 'mnp-v10'"));
+check('sw VERSION mnp-v11', sw.includes("const VERSION = 'mnp-v11'"));
 check('sw bypasses /tables/ and config.json', sw.includes("includes('/tables/')") && sw.includes("endsWith('config.json')"));
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

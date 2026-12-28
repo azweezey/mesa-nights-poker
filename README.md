@@ -6,9 +6,9 @@ Arizona Desert Lounge 3D/VR Poker Strategy Trainer & Table Simulator for the Met
 
 
 ## Game modes
-Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair, or the Desert Hold'em ante, blind and Mesa Trips, or the Desert 5-Card Stud ante and Saguaro Bonus).
+Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair, or the Desert Hold'em ante, blind and Mesa Trips, or the Desert 5-Card Stud ante and Saguaro Bonus, or the Jacks or Better coin bet before the draw).
 
-Ready now: **Hold & Pull**, **Desert 3-Card**, **Desert Hold'em**, **Desert 5-Card Stud**. The mode list is set up so Jacks or Better can be added next. With 4 ready modes, the VR Settings GAME MODE buttons show as 2 rows of 2.
+Ready now: **Hold & Pull**, **Desert 3-Card**, **Desert Hold'em**, **Desert 5-Card Stud**, **Jacks or Better**. With 5 ready modes, the VR Settings GAME MODE buttons show as 2 rows: 3 on top, 2 below.
 
 ### Desert 3-Card
 Ante / Play poker against the dealer, one hand.
@@ -57,6 +57,18 @@ Classic 5-card stud against the dealer, one hand.
 - Standard 5-card ranking. A-2-3-4-5 is the lowest straight.
 - Coach: the classic optimal strategy from your 5 cards and the dealer's upcard. Always RAISE with any Pair or better; always FOLD with less than Ace-King high. With Ace-King high, RAISE if the dealer's upcard is 2 through Q and matches one of your cards, or the upcard is an A or K and you hold a Q or J, or the upcard doesn't match your cards, you hold a Q, and the upcard is lower than your 4th-highest card; otherwise FOLD. Learn shows RAISE 2× / FOLD and highlights its button, Quiz grades the choice. In VR, thumbs up = RAISE 2×, thumbs down = FOLD, OK = DEAL, left palm up = menu.
 
+### Jacks or Better
+Classic full-pay 9/6 video poker, one hand.
+- Pick a chip and **1 to 5 coins** (default 5, for the 5-coin Royal Flush bonus). Each coin is the selected chip, so 5 coins at $25 is a $125 bet. The coin buttons sit above the chips; in VR the **COINS** button cycles 1 to 5.
+- **DEAL** posts the bet and deals 5 cards face up across the center of the felt.
+- Tap or click a card (on the 3D table or in the card tray) to **HOLD** it. Held cards lift slightly and get a glowing **HOLD** badge. **CLEAR HOLDS** releases them all.
+- **DRAW** replaces every card that is not held. The final hand pays coins back, stake included:
+  - Royal Flush: 250 / 500 / 750 / 1000 coins for 1 to 4 coins, **4000** coins at 5 coins.
+  - Straight Flush 50, Four of a Kind 25, Full House 9, Flush 6, Straight 4, Three of a Kind 3, Two Pair 2, Jacks or Better (pair of J, Q, K or A) 1 per coin.
+  - A low pair (2 to 10) or nothing pays 0.
+- After the draw, **DEAL** starts the next hand.
+- Coach: exact EV for all 32 hold combinations. Holds of 2 to 5 cards are enumerated; holding 1 or 0 cards uses exact counting by rank and suit, and the 5-coin Royal bonus is included. Learn shows the best hold, marks those cards BEST on the tray and with rings on the felt, and offers **apply hint**. Quiz grades the holds you drew with and shows the EV lost in coins. In VR, OK = DEAL (or DRAW once dealt), thumbs up = DRAW (or DEAL), thumbs down = CLEAR HOLDS, left palm up = menu. In VR, point at a card or its HOLD pad and pinch or pull the trigger to hold it.
+
 ## Pro Trainer features
 - **Exact-EV Strategy Coach** with two modes: **Learn** (shows the best Hold / Pull play and its EV before you decide) and **Quiz** (grades your decision after you make it).
 - **Trainer & Stats** sheet: accuracy, total EV, mistakes, and a decision log, with **CSV export**.
@@ -92,6 +104,8 @@ Classic 5-card stud against the dealer, one hand.
 - `node scripts/verify-desertholdem.mjs [url] [--shots]` headless Desert Hold'em checks (desktop, phone, VR preview) + proof screenshots
 - `node scripts/test-desert5stud.mjs` Desert 5-Card Stud evaluator, qualification, paytables, settlement + strategy coach tests
 - `node scripts/verify-desert5stud.mjs [url] [--shots]` headless Desert 5-Card Stud checks (desktop, phone, VR preview) + proof screenshots
+- `node scripts/test-jacksorbetter.mjs` Jacks or Better paytable, engine + exact-EV 32-mask coach tests (checked against brute force)
+- `node scripts/verify-jacksorbetter.mjs [url] [--shots]` headless Jacks or Better checks (desktop, phone, VR preview) + proof screenshots
 - `node scripts/verify-gestures.mjs [url]` headless PWA + synthetic hand-gesture checks + proof screenshots
 - `python3 scripts/make-icons.py` redraws the PWA icons
 - Deploy: commit the contents of `dist-local/` to the `gh-pages` branch.
@@ -118,6 +132,6 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 ## Table branding + Pro license hooks (app side)
 - Branded tables: `?table=<slug>` or `/t/<slug>` loads `https://poker.mesanights.vip/tables/<slug>/config.json` (override with `VITE_API_BASE`), `cache: 'no-store'`, 3 s timeout. No slug, offline, timeout or 404 = default Mesa Nights Poker table, so offline PWA play is unchanged.
 - Config fields used: `feltColor` (#rrggbb) and `feltLogoUrl` (https) are painted into the existing felt canvas, `cardBackUrl` (https) into the shared card-back texture (0 extra draw calls), `brandName` on the felt title, `ctaLabel` + `ctaUrl` (https) as a small HUD link badge, `allowedModes` limits the Game Mode switcher (Settings + VR Settings), `active: false` shows "Table Paused — Contact Host" and blocks play.
-- Service worker `mnp-v10` never caches `/tables/` or `config.json`.
+- Service worker `mnp-v11` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.

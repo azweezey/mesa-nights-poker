@@ -11,7 +11,7 @@ export const GAME_MODES: GameModeInfo[] = [
   { id: 'desert-3card', name: 'Desert 3-Card', short: 'DESERT 3-CARD', ready: true },
   { id: 'desert-holdem', name: "Desert Hold'em", short: "DESERT HOLD'EM", ready: true },
   { id: 'desert-5stud', name: 'Desert 5-Card Stud', short: '5-CARD STUD', ready: true },
-  { id: 'jacks-or-better', name: 'Jacks or Better', short: 'JACKS OR BETTER', ready: false },
+  { id: 'jacks-or-better', name: 'Jacks or Better', short: 'JACKS OR BETTER', ready: true },
 ];
 
 export const readyModes = () => GAME_MODES.filter((m) => m.ready);
