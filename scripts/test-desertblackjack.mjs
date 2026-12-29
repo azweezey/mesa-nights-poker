@@ -31,7 +31,7 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
 // game modes
 check('desert-blackjack is a ready game mode', readyModes().some((m) => m.id === 'desert-blackjack' && m.name === 'Desert Blackjack'));
 check('parseGameMode accepts desert-blackjack', parseGameMode('desert-blackjack') === 'desert-blackjack');
-check('all 6 modes ready', GAME_MODES.length === 6 && readyModes().length === 6, readyModes().map((m) => m.id).join(','));
+check('all 7 modes ready', GAME_MODES.length === 7 && readyModes().length === 7, readyModes().map((m) => m.id).join(','));
 
 // shoe
 const shoe = newShoe();

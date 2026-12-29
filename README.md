@@ -8,7 +8,7 @@ Arizona Desert Lounge 3D/VR Poker Strategy Trainer & Table Simulator for the Met
 ## Game modes
 Hold & Pull is the default on first load. Switch games from **Settings → Game mode** (desktop / phone) or from the **GAME MODE** row at the top of the VR Settings tab. The choice is saved in this browser (`mnp-game-mode-v1`). Switching mid-hand returns the table to betting and refunds chips still in play (unresolved Hold & Pull bets and side bets, or the Desert 3-Card ante and Cactus Pair, or the Desert Hold'em ante, blind and Mesa Trips, or the Desert 5-Card Stud ante and Saguaro Bonus, or the Jacks or Better coin bet before the draw, or the Desert Blackjack main bet and split / double bets).
 
-Ready now: **Hold & Pull**, **Desert 3-Card**, **Desert Hold'em**, **Desert 5-Card Stud**, **Jacks or Better**, **Desert Blackjack**. With 6 ready modes, the VR Settings GAME MODE buttons show as a 3x2 grid.
+Ready now: **Hold & Pull**, **Desert 3-Card**, **Desert Hold'em**, **Desert 5-Card Stud**, **Jacks or Better**, **Desert Blackjack**, **Mesa Ring Hold'em**. With 7 ready modes, the VR Settings GAME MODE buttons show as a 4 + 3 grid.
 
 ### Desert 3-Card
 Ante / Play poker against the dealer, one hand.
@@ -86,6 +86,16 @@ Classic 6-deck blackjack against the dealer. The dealer stands on all 17s (S17),
   - **Rules picker (saved on this device, changeable between hands):** S17 vs H17, 3:2 vs 6:5 natural blackjack, and late surrender on/off — updates the paytable, basic strategy coach, and payouts, with balanced house-edge notes for both player and house.
   - **Bankroll guide (estimate):** conservative 1/200 base-unit and 100-hand 1-SD variance illustration framed around responsible limits.
 
+### Mesa Ring Hold'em
+No-limit Texas Hold'em, you against 5 computer players (Sage tight, Dusty loose-passive, Marisol tight-aggressive, Hank loose-aggressive, Rosa balanced). **Free** (not part of Pro) and **play chips only**, for practice and learning.
+- The dealer button moves one seat clockwise each hand; the next two seats post the small and big blind. The chip buttons set the blinds: $5/$10, $25/$50 or $100/$200.
+- Each player gets 2 cards, then 5 community cards (flop 3, turn 1, river 1). Best 5 of your 2 + the board wins; ties split the pot, and side pots form when someone is all-in for less.
+- On your turn: **FOLD**, **CHECK / CALL**, or pick a raise size (**MIN**, **½ POT**, **POT**, **ALL-IN**) and press **RAISE / BET**. On phone and desktop the size buttons sit above the action buttons; in VR they sit on the felt just above FOLD / CALL / RAISE.
+- VR / MR: point and click the felt buttons with controller rays or hand pinch. Hand gestures: **OK sign** = DEAL / NEXT HAND, or CHECK / CALL on your turn; **thumbs up** = RAISE to the chosen size; **thumbs down** = FOLD; **left palm up** = menu.
+- Computer players only see their own cards, the board and the public bets, never your cards or the deck. A computer player who busts buys back in with play chips; if you bust, press **rebuy**. Switching modes mid-hand returns every seat's chips from that hand.
+- The paytable sheet shows the Mesa Ring rules. Side bets and the Hold & Pull coach are hidden in this mode.
+- Tests: `node scripts/test-mesaring.mjs` (rules, side pots, splits, chip conservation, bot fairness) and `node scripts/verify-mesaring.mjs [url] [--shots]` (desktop, phone, VR preview).
+
 ## Pro Trainer features
 - **Exact-EV Strategy Coach** with two modes: **Learn** (shows the best Hold / Pull play and its EV before you decide) and **Quiz** (grades your decision after you make it).
 - **Trainer & Stats** sheet: accuracy, total EV, mistakes, and a decision log, with **CSV export**.
@@ -125,6 +135,8 @@ Classic 6-deck blackjack against the dealer. The dealer stands on all 17s (S17),
 - `node scripts/verify-jacksorbetter.mjs [url] [--shots]` headless Jacks or Better checks (desktop, phone, VR preview) + proof screenshots
 - `node scripts/test-desertblackjack.mjs` Desert Blackjack shoe, scoring, rules, settlement, Sunburst Pairs + S17 basic-strategy coach tests
 - `node scripts/verify-desertblackjack.mjs [url] [--shots]` headless Desert Blackjack checks (desktop, phone, VR preview) + proof screenshots
+- `node scripts/test-mesaring.mjs` Mesa Ring Hold'em rules, bots and chip-conservation tests
+- `node scripts/verify-mesaring.mjs [url] [--shots]` headless Mesa Ring Hold'em checks (desktop, phone, VR preview) + proof screenshots
 - `node scripts/verify-gestures.mjs [url]` headless PWA + synthetic hand-gesture checks + proof screenshots
 - `python3 scripts/make-icons.py` redraws the PWA icons
 - Deploy: commit the contents of `dist-local/` to the `gh-pages` branch.
@@ -151,6 +163,6 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 ## Table branding + Pro license hooks (app side)
 - Branded tables: `?table=<slug>` or `/t/<slug>` loads `https://poker.mesanights.vip/tables/<slug>/config.json` (override with `VITE_API_BASE`), `cache: 'no-store'`, 3 s timeout. No slug, offline, timeout or 404 = default Mesa Nights Poker table, so offline PWA play is unchanged.
 - Config fields used: `feltColor` (#rrggbb) and `feltLogoUrl` (https) are painted into the existing felt canvas, `cardBackUrl` (https) into the shared card-back texture (0 extra draw calls), `brandName` on the felt title, `ctaLabel` + `ctaUrl` (https) as a small HUD link badge, `allowedModes` limits the Game Mode switcher (Settings + VR Settings), `active: false` shows "Table Paused — Contact Host" and blocks play.
-- Service worker `mnp-v14` never caches `/tables/` or `config.json`.
+- Service worker `mnp-v15` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.

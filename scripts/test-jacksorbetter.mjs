@@ -30,7 +30,7 @@ const cs = (s) => s.split(' ').map(parseCard);
 // ---------- game modes ----------
 check('jacks-or-better is a ready game mode', readyModes().some((m) => m.id === 'jacks-or-better' && m.name === 'Jacks or Better'));
 check('parseGameMode accepts jacks-or-better', parseGameMode('jacks-or-better') === 'jacks-or-better');
-check('all 6 modes ready', GAME_MODES.length === 6 && readyModes().length === 6, readyModes().map((m) => m.id).join(','));
+check('all 7 modes ready', GAME_MODES.length === 7 && readyModes().length === 7, readyModes().map((m) => m.id).join(','));
 
 // ---------- hand ranks ----------
 const ranks = [
