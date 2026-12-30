@@ -18,6 +18,7 @@ import { JacksOrBetterGame, classifyHand, VP_NAMES, payoutCoins, type VPRank as 
 import { evaluateJacksOrBetter, maskLabel, type VPCoachEval } from './modes/jacksOrBetterCoach';
 import { DesertBlackjackGame, scoreHand, estimateBankrollGuide, BJ_EDUCATION_LABEL, BJ_EDUCATIONAL_NOTE, BJ_RULE_EXPLANATIONS, BJ_BANKROLL_NOTE, type BJPhase, type BJRules } from './modes/desertBlackjack';
 import { evaluateDesertBlackjack, bjChoiceLabel, gradeCountQuiz, type BJCoachEval, type BJChoice, type CountQuizGrade } from './modes/desertBlackjackCoach';
+import { RingReview } from './modes/ringReview';
 import { MesaRingMode } from './modes/mesaRingUi';
 import { loadTableConfig, loadBrandImage, allowedReadyModes, DEFAULT_API_BASE, type TableConfig } from './branding';
 import { resolveLicense, licenseEnforced } from './license';
@@ -895,7 +896,7 @@ boardFrame.scale.setScalar(0.74);
 (boardFrame.material as THREE.MeshStandardMaterial).color.set('#6e3a22');
 scene.add(boardFrame);
 
-type Action = 'ringMin' | 'ringHalf' | 'ringPot' | 'ringAllin' | 'split' | 'surrender' | 'vrBjTools' | 'hold0' | 'hold1' | 'hold2' | 'hold3' | 'hold4' | 'bet3' | 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset' | 'vrSettings' | 'vrSideBets' | 'vrCoach' | `side:${string}`;
+type Action = 'ringReplay' | 'ringMin' | 'ringHalf' | 'ringPot' | 'ringAllin' | 'split' | 'surrender' | 'vrBjTools' | 'hold0' | 'hold1' | 'hold2' | 'hold3' | 'hold4' | 'bet3' | 'deal' | 'pull' | 'ride' | 'next' | 'rebuy' | 'unit5' | 'unit25' | 'unit100' | 'hands1' | 'hands2' | 'hands3' | 'mute' | 'music' | 'musicNext' | 'tableDown' | 'tableUp' | 'reset' | 'vrSettings' | 'vrSideBets' | 'vrCoach' | `side:${string}`;
 interface Btn3D { action: Action; mesh: THREE.Mesh; label: string; style: ButtonStyle; active: boolean; enabled: boolean }
 const buttons: Btn3D[] = [];
 const buttonRoot = new THREE.Group();
@@ -915,9 +916,9 @@ function makeButton(action: Action, label: string, style: ButtonStyle, x: number
 makeButton('unit5', '$5', 'chip', -0.60, 1.06, 0.06, 0.12, 0.07);
 makeButton('unit25', '$25', 'chip', -0.60, 0.985, 0.06, 0.12, 0.07);
 makeButton('unit100', '$100', 'chip', -0.60, 0.91, 0.06, 0.12, 0.07);
-makeButton('mute', 'SFX', 'dark', 0.585, 1.02, 0.02, 0.085, 0.065);
-makeButton('music', 'MUSIC', 'dark', 0.68, 1.02, 0.02, 0.085, 0.065);
-makeButton('musicNext', 'NEXT ♫', 'dark', 0.775, 1.02, 0.02, 0.085, 0.065);
+makeButton('mute', 'SFX', 'dark', 0.554, 1.027, 0.02, 0.116, 0.073);
+makeButton('music', 'MUSIC', 'dark', 0.693, 1.027, 0.02, 0.134, 0.073);
+makeButton('musicNext', 'NEXT ♫', 'dark', 0.832, 1.027, 0.02, 0.116, 0.073);
 // hand-count toggle for VR (betting only)
 makeButton('hands1', '1H', 'dark', 0.585, 0.92, 0.02, 0.085, 0.065);
 makeButton('hands2', '2H', 'dark', 0.68, 0.92, 0.02, 0.085, 0.065);
@@ -961,6 +962,7 @@ const bj = new DesertBlackjackGame();
 const isBJ = () => gameMode === 'desert-blackjack';
 const isRing = () => gameMode === 'mesa-ring';
 // Mesa Ring Hold'em (no-limit, you + 5 computer players). Controller lives in modes/mesaRingUi.ts.
+const review = new RingReview();
 const ring: MesaRingMode = new MesaRingMode({
   $, scene, money,
   feltY: () => FELT_Y,
@@ -986,6 +988,9 @@ const ring: MesaRingMode = new MesaRingMode({
   refreshButton: (b, label, visible, enabled = true, active = false) => refreshButton(b, label, visible, enabled, active),
   bjButtonsHide: () => { bjSplitBtn.mesh.visible = false; bjSurrenderBtn.mesh.visible = false; bjToolsBtn.mesh.visible = false; },
 });
+const replayButton = makeButton('ringReplay', 'REPLAY', 'dark', -0.066, 0.87, 0.525, 0.216, 0.08);
+replayButton.mesh.visible = false;
+$('ring-replay').addEventListener('click', () => act('ringReplay'));
 ring.presetButtons.push(
   makeButton('ringMin', 'MIN', 'dark', -0.255, 0.905, 0.43, 0.15, 0.058),
   makeButton('ringHalf', '½ POT', 'dark', -0.085, 0.905, 0.43, 0.15, 0.058),
@@ -1001,19 +1006,8 @@ function drawRingFelt() {
   for (const p of [-0.19, -0.095, 0, 0.095, 0.19]) slots.push({ x: p, z: -0.075, w: 0.088 * 0.95 + 0.008, h: 0.123 * 0.95 + 0.01 });
   const mat = feltMarks.material as THREE.MeshBasicMaterial;
   mat.map?.dispose();
-  const t = feltTexture([], slots);
-  const c = t.image as HTMLCanvasElement;
-  const ctx = c.getContext('2d')!;
-  const px = (x: number) => ((x + 0.9) / 1.8) * 1800;
-  const py = (z: number) => ((z + 0.46) / 0.92) * 920;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 34px Georgia, serif';
-  ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(4, 28, 30, 0.85)';
-  ctx.strokeText("MESA RING HOLD'EM  ·  NO-LIMIT  ·  PLAY CHIPS ONLY", px(0), py(0.37));
-  ctx.fillStyle = 'rgba(240, 204, 128, 0.95)';
-  ctx.fillText("MESA RING HOLD'EM  ·  NO-LIMIT  ·  PLAY CHIPS ONLY", px(0), py(0.37));
-  t.needsUpdate = true;
-  mat.map = t;
+  // Leave the full community board and both rows of rail controls clear of the logo.
+  mat.map = feltTexture([], slots, 0.11);
   mat.needsUpdate = true;
 }
 try {
@@ -1030,13 +1024,19 @@ function saveSideActive() { try { localStorage.setItem(SIDE_KEY, JSON.stringify(
 drawFeltMarks(game.handCount);
 const sfx = new Sfx();
 const music = new Music(BASE);
-music.onChange = () => { updateMusicHud(); };
+function musicLabel() { return music.failed ? 'RETRY ♫' : music.enabled ? 'MUSIC ON' : 'MUSIC'; }
+music.onChange = () => {
+  updateMusicHud();
+  const b = buttons.find(b => b.action === 'music');
+  if (b) refreshButton(b, musicLabel(), true, true, music.enabled);
+  if (panelOpen && panelTab === 'music') drawPanel();
+};
 function updateMusicHud() {
   const b = $('music') as HTMLButtonElement;
   b.textContent = music.enabled ? 'pause' : 'play';
   b.classList.toggle('sel', music.enabled);
   b.setAttribute('aria-pressed', String(music.enabled));
-  $('track').textContent = '♫ ' + music.track.title;
+  $('track').textContent = music.failed ? 'Music paused · press play to retry' : '♫ ' + music.track.title;
   updatePlayerHud();
 }
 const hole: Record<string, CardView[]> = { left: [new CardView(), new CardView(), new CardView()], center: [new CardView(), new CardView(), new CardView()], right: [new CardView(), new CardView(), new CardView()] };
@@ -1346,7 +1346,7 @@ function setHands(n: number) {
 }
 
 function act(a: Action) {
-  if (tablePaused) return;
+  if (tablePaused || (panelOpen && panelTab === 'replay')) return;
   sfx.unlock();
   switch (a) {
     case 'deal': dealHand(); break;
@@ -1367,6 +1367,13 @@ function act(a: Action) {
     case 'tableUp': setTableLevel(tableLevel + 1); break;
     case 'reset': resetBankroll(); break;
     case 'vrSettings': if (panelOpen && panelTab === 'settings') closePanel(); else openPanel('settings'); refresh(); break;
+    case 'ringReplay':
+      if (!isRing() || busy || ring.phase === 'betting' || !ring.game.history.length) break;
+      if (inVr()) {
+        review.open(ring.game.history, () => drawPanel(true));
+        openPanel('replay');
+      } else review.open(ring.game.history);
+      break;
     case 'ringMin': if (isRing()) ring.choosePreset('min'); break;
     case 'ringHalf': if (isRing()) ring.choosePreset('half'); break;
     case 'ringPot': if (isRing()) ring.choosePreset('pot'); break;
@@ -1549,6 +1556,10 @@ function setGameMode(next: GameModeId, announce = true) {
   if (!switchableModes().some((m) => m.id === next)) return;
   if (busy) return;
   if (next === gameMode) { refresh(); return; }
+  if (isRing()) {
+    if (panelOpen && panelTab === 'replay') closePanel();
+    else review.stop();
+  }
   const refund = isRing() ? ring.leave() : abandonCurrentRound();
   if (isRing()) { game.bankroll = ring.game.bankroll; ring.restoreButtons(); }
   if (gameMode === 'desert-3card') game.bankroll = d3.bankroll;
@@ -2147,7 +2158,7 @@ function refreshDesert() {
         break;
       }
       case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
-      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
       case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
       case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
@@ -2635,7 +2646,7 @@ function refreshHoldem() {
         break;
       }
       case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
-      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
       case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
       case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
@@ -3002,7 +3013,7 @@ function refreshStud() {
         break;
       }
       case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
-      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
       case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
       case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
@@ -3430,7 +3441,7 @@ function refreshVp() {
         break;
       }
       case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
-      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
       case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
       case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
@@ -4035,7 +4046,7 @@ function refreshBj() {
         break;
       }
       case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
-      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
       case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
       case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
@@ -4109,8 +4120,25 @@ function refresh() {
     for (const el of document.querySelectorAll<HTMLElement>('.bj-only')) el.hidden = true;
     const bs = document.getElementById('bj-settings-sec'); if (bs) bs.hidden = true;
   }
+  const canReview = isRing() && ring.phase !== 'betting' && !busy && ring.game.history.length > 0;
+  $('ring-replay').hidden = !canReview;
+  refreshButton(replayButton, 'REPLAY', canReview && inVr());
   if (!isRing()) ring.restoreButtons();
-  if (isRing()) { ring.refresh(); return; }
+  if (isRing()) {
+    ring.refresh();
+    // Ring has its own button loop. Synchronize the shared audio controls here too.
+    for (const b of buttons) {
+      switch (b.action) {
+        case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true); break;
+        case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
+        case 'musicNext': refreshButton(b, 'NEXT ♫', true); break;
+        case 'tableDown': case 'tableUp': case 'reset':
+          // Table height and chip reset live in Settings, away from the player names.
+          refreshButton(b, b.label, false); break;
+      }
+    }
+    return;
+  }
   if (isBJ()) { refreshBj(); return; }
   if (isVP()) { refreshVp(); return; }
   if (isDS()) { refreshStud(); return; }
@@ -4179,7 +4207,7 @@ function refresh() {
         break;
       }
       case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
-      case 'music': refreshButton(b, music.enabled ? 'MUSIC ON' : 'MUSIC', true, true, music.enabled); break;
+      case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
       case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
       case 'tableDown': refreshButton(b, 'TABLE − ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel > 0); break;
       case 'tableUp': refreshButton(b, 'TABLE + ' + TABLE_LEVEL_NAMES[tableLevel], renderer.xr.isPresenting, tableLevel < TABLE_LEVELS.length - 1); break;
@@ -4478,7 +4506,7 @@ stickEl.addEventListener('pointercancel', (e) => { if (e.pointerId === stickId) 
 
 const MOVE_KEYS = ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'];
 addEventListener('keydown', (e) => {
-  if (viewMode !== 'walk' || renderer.xr.isPresenting) return;
+  if (viewMode !== 'walk' || renderer.xr.isPresenting || (e.target as HTMLElement)?.closest('dialog')) return;
   const k = e.key.toLowerCase();
   if (!MOVE_KEYS.includes(k)) return;
   if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
@@ -4918,7 +4946,7 @@ function layoutSidePads(live: SideBetId[]) {
 }
 
 // ----- floating VR Control Panel (one canvas texture = 1 draw call) -----
-type PanelTab = 'music' | 'side' | 'settings' | 'count' | 'rules';
+type PanelTab = 'replay' | 'music' | 'side' | 'settings' | 'count' | 'rules';
 let panelOpen = false;
 let panelTab: PanelTab = 'music';
 const PANEL_W = 1280, PANEL_H = 860;
@@ -4928,10 +4956,10 @@ const panelTex = new THREE.CanvasTexture(panelCanvas);
 panelTex.colorSpace = THREE.SRGBColorSpace;
 panelTex.anisotropy = 4;
 const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.78 * PANEL_H / PANEL_W), new THREE.MeshBasicMaterial({ map: panelTex, transparent: true }));
-panelMesh.position.set(0, 1.06, 0.1);
+panelMesh.position.set(0, 1.01, 0.1);
 panelMesh.rotation.x = -THREE.MathUtils.degToRad(14);
 panelMesh.visible = false;
-panelMesh.renderOrder = 6;
+panelMesh.renderOrder = 12;
 (panelMesh.material as THREE.MeshBasicMaterial).depthTest = false;
 buttonRoot.add(panelMesh);
 interface Region { id: string; x: number; y: number; w: number; h: number }
@@ -4962,7 +4990,7 @@ function panelButton(ctx: CanvasRenderingContext2D, id: string, x: number, y: nu
 function drawPanel(force = false) {
   if (!panelOpen) return;
   const ms = music.state();
-  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn, ds.phase, ds.bonusOn, vp.phase, vp.coins, vp.holdMask, bj.phase, bj.pairsOn, bj.betUnits, bj.runningCount, bj.seenCards, bj.rules, bj.bankroll, countHidden, quizRC, quizTC, countQuizStats, lastCountGrade?.text]);
+  const sig = JSON.stringify([panelTab, panelHover, panelPressed, ms.enabled, ms.failed, ms.index, ms.volume, playerGenre, game.sideActive, coachMode, proUnlocked(), turbo, tableLevel, startBankroll, game.phase, busy, gesturesOn, gameMode, d3.phase, d3.cactusOn, dh.phase, dh.tripsOn, ds.phase, ds.bonusOn, vp.phase, vp.coins, vp.holdMask, bj.phase, bj.pairsOn, bj.betUnits, bj.runningCount, bj.seenCards, bj.rules, bj.bankroll, countHidden, quizRC, quizTC, countQuizStats, lastCountGrade?.text]);
   if (!force && sig === panelSig) return;
   panelSig = sig;
   panelRegions = [];
@@ -4974,9 +5002,17 @@ function drawPanel(force = false) {
   ctx.beginPath(); ctx.roundRect(8, 8, PANEL_W - 16, PANEL_H - 16, 38); ctx.stroke();
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 50px Georgia, serif';
-  ctx.fillText('MESA NIGHTS CONTROLS', 44, 66);
+  if (panelTab !== 'replay') ctx.fillText('MESA NIGHTS CONTROLS', 44, 66);
   panelButton(ctx, 'close', PANEL_W - 230, 26, 190, 80, 'CLOSE', { style: 'red', font: 44 });
 
+  if (panelTab === 'replay') {
+    review.drawVR(ctx, (id, x, y, w, h, label, enabled, accent) => {
+      panelButton(ctx, 'review:' + id, x, y, w, h, label, { disabled: !enabled, active: accent, font: 40 });
+      if (!enabled) panelRegions.pop();
+    });
+    panelTex.needsUpdate = true;
+    return;
+  }
   const tabs: [PanelTab, string][] = isBJ()
     ? [['music', 'MUSIC'], ['count', 'COUNT'], ['rules', 'RULES'], ['settings', 'SETTINGS']]
     : isRing() ? [['music', 'MUSIC'], ['settings', 'SETTINGS']] : [['music', 'MUSIC'], ['side', 'SIDE BETS'], ['settings', 'SETTINGS']];
@@ -4990,7 +5026,7 @@ function drawPanel(force = false) {
     ctx.strokeStyle = '#d8b25e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(44, 236, PANEL_W - 88, 190, 24); ctx.stroke();
     ctx.textAlign = 'center';
     ctx.fillStyle = '#f3d58a'; ctx.font = 'bold 36px Arial, sans-serif';
-    ctx.fillText(ms.enabled ? 'NOW PLAYING' : 'PAUSED  ·  NOW SELECTED', PANEL_W / 2, 276);
+    ctx.fillText(ms.failed ? 'COULD NOT PLAY  ·  PRESS PLAY TO RETRY' : ms.enabled ? 'NOW PLAYING' : 'PAUSED  ·  NOW SELECTED', PANEL_W / 2, 276);
     ctx.fillStyle = '#ffffff'; ctx.font = 'bold 68px Arial, sans-serif';
     let s = 68; while (ctx.measureText(ms.title).width > PANEL_W - 140 && s > 40) { s -= 2; ctx.font = 'bold ' + s + 'px Arial, sans-serif'; }
     ctx.fillText(ms.title, PANEL_W / 2, 342);
@@ -5193,6 +5229,7 @@ function openPanel(tab: PanelTab) {
   drawPanel(true);
 }
 function closePanel() {
+  if (panelTab === 'replay') { review.stop(); panelTab = 'settings'; }
   panelOpen = false;
   panelMesh.visible = false;
   panelHover = null;
@@ -5226,6 +5263,10 @@ function cycleGenre() {
 function panelAct(id: string) {
   sfx.unlock();
   if (id === 'close') { closePanel(); sfx.click(); refresh(); return; }
+  if (panelTab === 'replay') {
+    if (id.startsWith('review:')) { sfx.click(); review.command(id.slice(7)); }
+    return;
+  }
   if (id.startsWith('tab:')) { panelTab = id.slice(4) as PanelTab; sfx.click(); }
   else if (id === 'play') music.toggle();
   else if (id === 'next') { const i = genreStep(1); if (playerGenre === 'All') music.next(); else selectTrack(i); }
@@ -5501,6 +5542,10 @@ function gestureToastText(g: string): string {
 }
 function applyGesture(e: GestureEvent) {
   if (tablePaused) return;
+  if (panelOpen && panelTab === 'replay') {
+    if (e.gesture === 'palmUp' && e.hand === 'left') { closePanel(); refresh(); }
+    return;
+  }
   const phase = gesturePhase();
   dhPhaseBeforeGesture = dh.phase;
   vpGesturePhaseBefore = phase;
@@ -5694,9 +5739,8 @@ async function enterMr() {
 mrBtn.addEventListener('click', enterMr);
 $('mr-trainer').addEventListener('click', enterMr);
 
-// controllers + hands: ray + trigger / pinch (both fire 'select')
+// WebXR provides a target ray for both triggers and hand pinches.
 const xrRays: THREE.Line[] = [];
-const hoveredXr: (Btn3D | null)[] = [null, null];
 for (let i = 0; i < 2; i++) {
   const ctrl = renderer.xr.getController(i);
   const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
@@ -5704,24 +5748,33 @@ for (let i = 0; i < 2; i++) {
   line.scale.z = 2;
   ctrl.add(line);
   xrRays.push(line);
-  ctrl.addEventListener('selectstart', () => xrSelect(i));
+  ctrl.addEventListener('connected', ({ data }) => {
+    if (data.handedness === 'left' || data.handedness === 'right') handSides[i] = data.handedness;
+  });
+  // Three forwards the same selectstart to the target ray and the hand.
+  // Listen once per source or a single press toggles Settings / Music twice.
+  ctrl.addEventListener('selectstart', ({ data }) => {
+    if (data.hand) gestureTracker.notePinchSelect(handSides[i]);
+    xrSelect(i);
+  });
   rig.add(ctrl);
-  const hand = renderer.xr.getHand(i);
-  const hg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
-  const hline = new THREE.Line(hg, new THREE.LineBasicMaterial({ color: 0x9fe0ff, transparent: true, opacity: 0.7 }));
-  hline.scale.z = 2;
-  hand.add(hline);
-  hand.addEventListener('selectstart', () => { gestureTracker.notePinchSelect(handSides[i]); xrSelect(i); });
-  hand.addEventListener('connected', (e: any) => { const h = e?.data?.handedness; if (h === 'left' || h === 'right') handSides[i] = h; });
-  rig.add(hand);
+  rig.add(renderer.xr.getHand(i)); // joint data for pose gestures
 }
 
-const tmpM = new THREE.Matrix4();
 const xrRay = new THREE.Raycaster();
-const hoveredPanelXr: (string | null)[] = [null, null];
+function xrTarget(i: number) {
+  const ctrl = renderer.xr.getController(i);
+  if (!ctrl.visible) return null;
+  // Three updates the input pose on selectstart, even between rendered frames.
+  ctrl.updateWorldMatrix(true, false);
+  xrRay.setFromXRController(ctrl);
+  return rayTarget(xrRay);
+}
 function xrSelect(i: number) {
+  const target = xrTarget(i);
+  if (!target) return;
   sfx.unlock();
-  const pid = hoveredPanelXr[i];
+  const pid = target.panel;
   if (pid) {
     panelPressed = pid;
     panelAct(pid);
@@ -5729,10 +5782,10 @@ function xrSelect(i: number) {
     drawPanel();
     return;
   }
-  const b = hoveredXr[i];
+  const b = target.button;
   if (b && b.enabled) { pressFeedback(b); act(b.action); return; }
   if (isVP() && !b && vp.holding && !busy && !panelMesh.visible) {
-    const ci = xrVpCard(i);
+    const ci = xrVpCard(xrRay);
     if (ci >= 0) toggleVpHold(ci);
   }
 }
@@ -5742,62 +5795,28 @@ function rayTarget(rc: THREE.Raycaster): { button: Btn3D | null; panel: string |
   const ph = panelMesh.visible ? rc.intersectObject(panelMesh, false) : [];
   // the panel is drawn on top (depthTest off), so it always wins over buttons behind it
   if (ph.length) return { button: null, panel: panelRegionAt(ph[0]), panelHit: true, distance: ph[0].distance };
+  if (panelMesh.visible && panelTab === 'replay') return { button: null, panel: null, panelHit: true, distance: 2 };
   const b = hits.length ? buttons.find((x) => x.mesh === hits[0].object) ?? null : null;
   return { button: b && b.enabled ? b : null, panel: null, panelHit: false, distance: hits.length ? hits[0].distance : 2 };
 }
-// which Jacks or Better card the controller / hand ray i points at (-1 = none)
-const vpXrRay = new THREE.Raycaster();
-function xrVpCard(i: number): number {
-  const ctrl = renderer.xr.getController(i);
-  const hand = renderer.xr.getHand(i) as THREE.XRHandSpace;
-  if (hand.visible && hand.joints['index-finger-tip']) {
-    const tip = hand.joints['index-finger-tip'];
-    const wrist = hand.joints['wrist'];
-    tmpM.copy(tip.matrixWorld);
-    const origin = new THREE.Vector3().setFromMatrixPosition(tmpM);
-    const dir = wrist ? origin.clone().sub(new THREE.Vector3().setFromMatrixPosition(wrist.matrixWorld)).normalize() : new THREE.Vector3(0, 0, -1).transformDirection(tmpM);
-    vpXrRay.set(origin, dir);
-  } else {
-    tmpM.identity().extractRotation(ctrl.matrixWorld);
-    vpXrRay.set(new THREE.Vector3().setFromMatrixPosition(ctrl.matrixWorld), new THREE.Vector3(0, 0, -1).applyMatrix4(tmpM));
-  }
+// Pick Jacks or Better cards with the same ray as the visible laser.
+function xrVpCard(rc: THREE.Raycaster): number {
   const meshes = [0, 1, 2, 3, 4].map((k) => vpView(k).front);
-  const hits = vpXrRay.intersectObjects(meshes, false);
+  const hits = rc.intersectObjects(meshes, false);
   return hits.length ? meshes.indexOf(hits[0].object as THREE.Mesh) : -1;
 }
 function updateXrPointers() {
+  let h: Btn3D | null = null;
+  let hp: string | null = null;
   for (let i = 0; i < 2; i++) {
-    const ctrl = renderer.xr.getController(i);
-    const hand = renderer.xr.getHand(i) as THREE.XRHandSpace;
-    let source: THREE.Object3D | null = null;
-    let line: THREE.Line | null = null;
-    if (hand.visible && hand.joints['index-finger-tip']) {
-      // hand ray from the index fingertip along the pointing direction (wrist -> tip)
-      const tip = hand.joints['index-finger-tip'];
-      const wrist = hand.joints['wrist'];
-      source = tip;
-      line = hand.children.find((c) => (c as THREE.Line).isLine) as THREE.Line;
-      tmpM.copy(tip.matrixWorld);
-      const origin = new THREE.Vector3().setFromMatrixPosition(tmpM);
-      const dir = wrist ? origin.clone().sub(new THREE.Vector3().setFromMatrixPosition(wrist.matrixWorld)).normalize() : new THREE.Vector3(0, 0, -1).transformDirection(tmpM);
-      xrRay.set(origin, dir);
-    } else if (ctrl.visible || (ctrl as any).targetRayVisible !== false) {
-      source = ctrl;
-      line = xrRays[i];
-      tmpM.identity().extractRotation(ctrl.matrixWorld);
-      xrRay.set(new THREE.Vector3().setFromMatrixPosition(ctrl.matrixWorld), new THREE.Vector3(0, 0, -1).applyMatrix4(tmpM));
-    }
-    if (!source) { hoveredXr[i] = null; continue; }
-    const t = rayTarget(xrRay);
-    hoveredXr[i] = t.button;
-    hoveredPanelXr[i] = t.panel;
-    if (line) {
-      line.scale.z = t.distance;
-      (line.material as THREE.LineBasicMaterial).color.setHex(t.button || t.panel ? 0x7dff9a : 0xffd98a);
-    }
+    const t = xrTarget(i);
+    if (!t) continue;
+    h ??= t.button;
+    hp ??= t.panel;
+    const line = xrRays[i];
+    line.scale.z = t.distance;
+    (line.material as THREE.LineBasicMaterial).color.setHex(t.button || t.panel ? 0x7dff9a : 0xffd98a);
   }
-  const h = hoveredXr[0] ?? hoveredXr[1];
-  const hp = hoveredPanelXr[0] ?? hoveredPanelXr[1];
   if (hp !== panelHover) { panelHover = hp; drawPanel(); }
   if (h !== hoverBtn) { hoverBtn = h; refresh(); }
 }

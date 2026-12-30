@@ -252,13 +252,13 @@ export class MesaRingMode {
       $('rebuy').textContent = 'rebuy ' + startTxt;
     }
 
-    this.layoutButtons(turn && L.raise);
+    this.layoutButtons(vr && idle && g.history.length > 0);
     for (const b of c.buttons) {
       const a = String(b.action);
       switch (a) {
         case 'unit5': case 'unit25': case 'unit100': {
           const u = Number(a.slice(4));
-          c.refreshButton(b, u + '/' + u * 2, true, idle && !busy, u === g.smallBlind);
+          c.refreshButton(b, u + '/' + u * 2, idle, idle && !busy, u === g.smallBlind);
           break;
         }
         case 'hands1': case 'hands2': case 'hands3': c.refreshButton(b, b.label, false); break;
@@ -317,7 +317,7 @@ export class MesaRingMode {
     });
   }
 
-  private layoutButtons(showPresets: boolean) {
+  private layoutButtons(withReplay: boolean) {
     const c = this.ctx;
     const move = (action: string, x: number, y: number, z: number) => {
       const b = c.buttons.find((q) => q.action === action);
@@ -325,20 +325,30 @@ export class MesaRingMode {
       if (!this.savedPos.has(action)) this.savedPos.set(action, b.mesh.position.clone());
       b.mesh.position.set(x, y, z);
     };
-    // action row on the front felt, presets just above it
-    move('pull', -0.25, 0.845, 0.49);
-    move('ride', 0, 0.845, 0.49);
-    move('bet3', 0.25, 0.845, 0.49);
-    move('deal', 0, 0.86, 0.47);
-    move('next', 0, 0.86, 0.47);
-    move('rebuy', 0, 0.86, 0.47);
-    void showPresets;
+    // Leave the central board clear. Each row sits over the near rail.
+    move('pull', -0.069, 0.852, 0.548);
+    move('ride', 0.172, 0.852, 0.548);
+    move('bet3', 0.379, 0.852, 0.548);
+    move('ringMin', -0.095, 0.907, 0.498);
+    move('ringHalf', 0.075, 0.907, 0.498);
+    move('ringPot', 0.245, 0.907, 0.498);
+    move('ringAllin', 0.415, 0.907, 0.498);
+    for (const action of ['deal', 'next', 'rebuy']) move(action, withReplay ? 0.208 : 0, 0.87, 0.525);
+    // Keep the dealer-side controls outside the scoreboard and nameplates.
+    move('vrSettings', -0.399, 1.115, -0.02);
+    move('unit5', -0.605, 1.166, -0.02);
+    move('unit25', -0.605, 1.084, -0.02);
+    move('unit100', -0.605, 1.002, -0.02);
+    move('mute', 0.359, 1.115, -0.02);
+    move('music', 0.508, 1.115, -0.02);
+    move('musicNext', 0.657, 1.115, -0.02);
   }
   restoreButtons() {
     for (const [action, pos] of this.savedPos) {
       const b = this.ctx.buttons.find((q) => q.action === action);
       if (b && action !== 'bet3') b.mesh.position.copy(pos);
     }
+    this.savedPos.clear();
     for (const b of this.presetButtons) b.mesh.visible = false;
     const presets = document.getElementById('ring-presets');
     if (presets) presets.hidden = true;

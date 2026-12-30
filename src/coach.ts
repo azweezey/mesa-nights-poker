@@ -85,9 +85,19 @@ const highCount = (cards: Card[]) => cards.filter((c) => c.rank >= 10).length;
 export function evaluateBet1(player3: Card[], knownCards: Card[] = [], unit = 1): CoachEval {
   if (player3.length !== 3) throw new Error('need 3 player cards');
   const rem = unseen([...player3, ...knownCards]);
+  // With the three player cards fixed, only the two ranks and whether the
+  // board completes a flush affect payout. Count every physical board, but
+  // evaluate each equivalent outcome once. This cache lives for one decision.
+  const suit = player3.every(c => c.suit === player3[0].suit) ? player3[0].suit : null;
+  const payouts = new Int16Array(15 * 15 * 2); // ranks 2..14, flush or not
   let sum = 0, boards = 0;
   for (let i = 0; i < rem.length; i++) for (let j = i + 1; j < rem.length; j++) {
-    sum += profit([player3[0], player3[1], player3[2], rem[i], rem[j]]);
+    const a = rem[i], b = rem[j];
+    const flush = a.suit === suit && b.suit === suit;
+    const pair = Math.min(a.rank, b.rank) * 15 + Math.max(a.rank, b.rank);
+    const index = pair * 2 + Number(flush);
+    if (!payouts[index]) payouts[index] = profit([player3[0], player3[1], player3[2], a, b]);
+    sum += payouts[index];
     boards++;
   }
   return finish(1, sum, boards, unit, (opt, tie) => bet1Reason(player3, opt, tie));

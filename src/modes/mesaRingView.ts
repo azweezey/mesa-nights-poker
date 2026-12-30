@@ -10,14 +10,14 @@ export const RING_CARD_W = 0.088, RING_CARD_H = 0.123;
 const CARD_PITCH = THREE.MathUtils.degToRad(16);
 const CARD_LIFT = 0.019;
 
-// seat 0 = you (front centre). Seats go clockwise from your view: left, far left, far centre, far right, right.
+// seat 0 = you (inside the near rail, left of the actions). Seats go clockwise from your view: left, far left, far centre, far right, right.
 export const RING_SEAT_POS = [
-  { x: -0.56, z: 0.33, s: 1.1 },
-  { x: -0.6, z: 0.2, s: 0.78 },
+  { x: -0.437, z: 0.35, s: 1.045 },
+  { x: -0.61, z: 0.155, s: 0.78 },
   { x: -0.47, z: -0.07, s: 0.78 },
   { x: 0, z: -0.2, s: 0.78 },
   { x: 0.47, z: -0.07, s: 0.78 },
-  { x: 0.6, z: 0.2, s: 0.78 },
+  { x: 0.61, z: 0.155, s: 0.78 },
 ];
 export const RING_BOARD_POS = [-0.19, -0.095, 0, 0.095, 0.19].map((x) => ({ x, z: -0.075 }));
 
@@ -158,8 +158,8 @@ export class MesaRingView {
       // plate
       const plate = this.plates[s];
       plate.sprite.visible = s !== 0;
-      const pz = s === 3 ? P.z - 0.085 : s === 0 ? P.z + 0.005 : P.z + (s === 2 || s === 4 ? -0.085 : 0.1);
-      plate.sprite.position.set(s === 0 ? P.x - 0.3 : P.x, feltY + (s === 0 ? 0.07 : 0.1), pz);
+      const pz = P.z - (s === 3 ? 0.055 : 0.105);
+      plate.sprite.position.set(P.x, feltY + (s === 3 ? 0.075 : 0.103), pz);
       const tags: string[] = [];
       if (g.button === s && live) tags.push('D');
       if (g.sbSeat === s && live) tags.push('SB');
@@ -194,13 +194,13 @@ export class MesaRingView {
     this.button.visible = live && g.button >= 0;
     if (this.button.visible) {
       const P = RING_SEAT_POS[g.button];
-      const bx = g.button === 0 ? P.x + 0.13 : P.x * 0.78 + (P.x === 0 ? 0.12 : 0);
-      const bz = g.button === 3 ? P.z + 0.085 : P.z - 0.085;
+      const bx = g.button === 0 ? P.x - 0.135 : P.x * 0.78 + (P.x === 0 ? 0.14 : 0);
+      const bz = g.button === 0 || g.button === 3 ? P.z : P.z - 0.055;
       this.button.position.set(bx, feltY + 0.004, bz);
     }
     // pot plate
     this.potPlate.sprite.visible = live;
-    this.potPlate.sprite.position.set(0, feltY + 0.075, -0.075);
+    this.potPlate.sprite.position.set(0.437, feltY + 0.052, 0.083);
     const potNow = showdown && g.lastHand ? g.lastHand.pots.reduce((n, p) => n + p.amount, 0) : g.pot;
     this.drawPlate(this.potPlate, [{ text: 'POT ' + money(potNow), color: '#ffe9b0', size: 46 }], '#7a5a24');
 
@@ -226,7 +226,8 @@ export class MesaRingView {
         const seat = g.seats[s];
         if (seat.bet <= 0) continue;
         const P = RING_SEAT_POS[s];
-        const x = P.x * 0.62, z = s === 3 ? P.z + 0.1 : P.z - 0.1;
+        const x = s === 3 ? -0.14 : P.x * (s === 0 ? 1.1 : 0.62);
+        const z = s === 3 ? P.z : s === 0 ? 0.248 : P.z - 0.1;
         put(x, z, Math.min(5, 1 + Math.floor(seat.bet / Math.max(1, g.bigBlind * 2))), seat.bet >= g.bigBlind * 4 ? 0x1b1b20 : 0xc8202a);
       }
     }

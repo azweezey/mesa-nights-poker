@@ -19,6 +19,8 @@ export class Music {
   enabled = false; // user wants music on
   onChange: () => void = () => {};
   private loaded = -1;
+  private attempt = 0;
+  failed = false;
   constructor(private base: string) {
     this.el = new Audio();
     this.el.preload = 'none';
@@ -26,7 +28,9 @@ export class Music {
     this.el.addEventListener('ended', () => { this.index = (this.index + 1) % TRACKS.length; this.start(); });
     this.el.addEventListener('play', () => this.onChange());
     this.el.addEventListener('pause', () => this.onChange());
-    this.el.addEventListener('error', () => this.onChange());
+    this.el.addEventListener('error', () => {
+      if (this.el.error && this.enabled) this.fail(this.attempt);
+    });
     this.el.addEventListener('volumechange', () => this.onChange());
   }
   get track() { return TRACKS[this.index]; }
@@ -36,17 +40,26 @@ export class Music {
     this.loaded = this.index;
     this.el.src = this.base + this.track.file;
   }
+  private fail(attempt: number) {
+    // A late failure from a skipped track must not stop the next one.
+    if (attempt !== this.attempt || !this.enabled) return;
+    this.failed = true;
+    this.enabled = false;
+    this.loaded = -1;
+    this.onChange();
+  }
   private start() {
-    this.load();
+    const attempt = ++this.attempt;
+    this.failed = false;
     this.enabled = true;
     try {
-      const p = this.el.play();
-      if (p && typeof p.catch === 'function') p.catch(() => { this.onChange(); });
-    } catch { /* ignore */ }
+      this.load();
+      this.el.play()?.catch(() => this.fail(attempt));
+    } catch { this.fail(attempt); }
     this.onChange();
   }
   play() { this.start(); }
-  pause() { this.enabled = false; this.el.pause(); this.onChange(); }
+  pause() { ++this.attempt; this.enabled = false; this.el.pause(); this.onChange(); }
   toggle() { if (this.enabled) this.pause(); else this.play(); }
   // jump to a track and play it right away
   playIndex(i: number) {
@@ -70,7 +83,7 @@ export class Music {
     this.onChange();
   }
   state() {
-    return { enabled: this.enabled, playing: this.playing, paused: this.el.paused, index: this.index, title: this.track.title,
+    return { enabled: this.enabled, failed: this.failed, playing: this.playing, paused: this.el.paused, index: this.index, title: this.track.title,
       genre: this.track.genre, file: this.track.file, volume: this.el.volume, currentTime: this.el.currentTime,
       tracks: TRACKS.map((t) => t.title), catalog: TRACKS.map((t) => ({ title: t.title, genre: t.genre, album: t.album, file: t.file })) };
   }

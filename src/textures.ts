@@ -196,7 +196,7 @@ export const FELT = { x0: -0.9, x1: 0.9, z0: -0.46, z1: 0.46, w: 1800, h: 920 };
 export function feltToCanvas(x: number, z: number): [number, number] {
   return [((x - FELT.x0) / (FELT.x1 - FELT.x0)) * FELT.w, ((z - FELT.z0) / (FELT.z1 - FELT.z0)) * FELT.h];
 }
-export function feltTexture(circles: { x: number; z: number; label: string; caption?: string; captionAbove?: boolean; captionDx?: number }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[]): THREE.CanvasTexture {
+export function feltTexture(circles: { x: number; z: number; label: string; caption?: string; captionAbove?: boolean; captionDx?: number }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[], titleOffset = 0): THREE.CanvasTexture {
   const { c, ctx } = canvas(FELT.w, FELT.h);
   // deep turquoise / agave-teal felt: brighter agave center fading to deep desert teal at the rail
   const fg = ctx.createRadialGradient(FELT.w / 2, FELT.h * 0.55, 80, FELT.w / 2, FELT.h * 0.55, FELT.w * 0.62);
@@ -270,7 +270,7 @@ export function feltTexture(circles: { x: number; z: number; label: string; capt
 
   // title arc near the dealer side
   const cx = FELT.w / 2;
-  const arcY = feltToCanvas(0, -0.012)[1];
+  const arcY = feltToCanvas(0, -0.012 + titleOffset)[1];
   const radius = 1500;
   const arcText = (text: string, r: number, font: string, fill: string, spacing: number) => {
     ctx.font = font; ctx.fillStyle = fill;
@@ -295,7 +295,7 @@ export function feltTexture(circles: { x: number; z: number; label: string; capt
   arcText((feltBrand.title || 'MESA NIGHTS POKER').toUpperCase().slice(0, 32), radius, 'bold 50px Georgia, serif', gold, 8);
   ctx.font = 'bold 24px Arial, sans-serif';
   ctx.fillStyle = cream;
-  ctx.fillText('ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', cx, feltToCanvas(0, -0.05)[1]);
+  ctx.fillText('ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', cx, feltToCanvas(0, -0.05 + titleOffset)[1]);
 
   for (const s of cardSpots) {
     const [x, y] = feltToCanvas(s.x - s.w / 2, s.z - s.h / 2);

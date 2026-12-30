@@ -311,3 +311,38 @@ ul.gcheat li { padding: 1px 0; }
 @media (max-width: 600px) {
   body.hand-live #hands, body.hand-live #chips { display: none; }
 }
+
+/* Mesa Ring • finished-hand review */
+#ring-replay { border-color: #e8bd71; color: #ffe3a2; background: #142625; }
+#replay-dialog { width: min(480px, 96vw); max-height: 94dvh; overflow: auto; padding: clamp(12px, 3vw, 22px);
+  color: #fff5df; border: 2px solid #cd995c; border-radius: 22px; background: linear-gradient(143deg,#172428,#10161e);
+  box-shadow: 0 12px 50px #08060acc; }
+#replay-dialog::backdrop { background: #0a070cbd; }
+#replay-dialog header, .history-nav, .replay-meta, .replay-progress, .replay-playback, #replay-shown div {
+  display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+#replay-dialog h2 { font: bold 26px Georgia, serif; color: #ffda91; margin: 0; }
+#replay-dialog button { font-size: 15px; border: 1px solid #b29368; background: #26343d; padding: 8px 10px; }
+#replay-dialog button:focus-visible { outline: 3px solid #95efda; }
+#replay-dialog button:enabled:hover { border-color: #fff7d5; }
+.history-nav { margin: 14px 0; }
+.history-nav strong { font-size: 16px; }
+#replay-felt { border: 1px solid #438577; padding: 12px; background: radial-gradient(ellipse at center, #115451, #0c3738); border-radius: 14px; }
+.replay-meta, .replay-cards { color: #ffe2a1; font-size: 14px; font-weight: bold; letter-spacing: .05em; text-transform: uppercase; }
+.replay-cards { display: flex; justify-content: center; align-items: center; gap: 5px; margin-top: 10px; }
+.replay-cards b { display: grid; place-items: center; width: min(13vw, 57px); aspect-ratio: .78; background: #fffaee; color: #101b25; border-radius: 6px; font-size: min(5.4vw, 22px); letter-spacing: -.04em; }
+.replay-cards .heart { color: #b12028; }
+.replay-cards b:empty { border: 1px dashed #88cbba80; background: #092d2d40; }
+#replay-hero { gap: 8px; }
+#replay-dialog h3 { font-size: 20px; margin: 16px 0 6px; color: #ffdc99; }
+#replay-detail { color: #d1e2df; line-height: 1.4; margin: 0; min-height: 2.8em; }
+#replay-shown div { font-size: 14px; padding: 6px 0; border-top: 1px solid #ffffff24; }
+#replay-shown strong { white-space: nowrap; color: #abe8d1; }
+.replay-progress { margin: 12px 0; font-variant-numeric: tabular-nums; }
+#replay-bar { flex: 1; accent-color: #e5ad60; height: 10px; }
+.replay-playback button { flex: 1; }
+#replay-dialog [data-replay=play] { background: #ffcf79; color: #231809; }
+@media (max-width: 400px) {
+  .replay-playback { gap: 5px; }
+  #replay-dialog button { padding-inline: 5px; font-size: 14px; }
+  #actions:has(#ring-replay:not([hidden])) button.primary { min-width: 0; font-size: 16px; }
+}
