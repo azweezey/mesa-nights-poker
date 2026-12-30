@@ -4490,6 +4490,13 @@ addEventListener('blur', () => { keys.clear(); releaseStick(); });
 
 // ---------- HUD ----------
 $('deal').addEventListener('click', () => act('deal'));
+// phone: while a hand is live the chip + hands rows only cover the 3D action buttons and the felt, so tuck them away
+{
+  const dealEl = $('deal');
+  const syncHandLive = () => document.body.classList.toggle('hand-live', dealEl.hidden);
+  new MutationObserver(syncHandLive).observe(dealEl, { attributes: true, attributeFilter: ['hidden'] });
+  syncHandLive();
+}
 $('pull').addEventListener('click', () => act('pull'));
 $('ride').addEventListener('click', () => act('ride'));
 $('bet3').addEventListener('click', () => act('bet3'));

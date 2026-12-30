@@ -306,3 +306,8 @@ ul.gcheat li { padding: 1px 0; }
 .ringpresets button.sel { background: #f0c860; color: #1a1206; border-color: #fff; }
 @media (max-width: 600px) { .ringpresets { width: 100%; } .ringpresets button { flex: 1 1 0; min-width: 0; padding-left: 2px; padding-right: 2px; font-size: 13px; white-space: nowrap; } }
 #tray.ringtop { top: 120px; bottom: auto; }
+
+/* phone: hide chips + hands pills while a hand is live so they do not sit on the 3D action buttons or the felt */
+@media (max-width: 600px) {
+  body.hand-live #hands, body.hand-live #chips { display: none; }
+}
