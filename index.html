@@ -10,8 +10,8 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-D1z8KkF1.js"></script>
-  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-BgzRcJGF.css">
+  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-DOpO_HgH.js"></script>
+  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-DjaQaxve.css">
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -75,6 +75,7 @@
       <button id="bet3" class="primary" type="button" hidden>bet 3×</button>
       <button id="split" class="primary" type="button" hidden>split</button>
       <button id="surrender" class="warn" type="button" hidden>surrender</button>
+      <button id="ring-replay" hidden>replay</button>
       <button id="next" class="primary" hidden>next hand</button>
       <button id="rebuy" class="primary" hidden>rebuy $1,000</button>
     </div>
@@ -85,6 +86,27 @@
     </div>
   </div>
 
+  <dialog id="replay-dialog" aria-labelledby="replay-heading">
+    <header><h2 id="replay-heading">Hand replay</h2><button data-replay="close">Close</button></header>
+    <div class="history-nav">
+      <button data-replay="older">Older</button><strong id="replay-hand"></strong><button data-replay="newer">Newer</button>
+    </div>
+    <div id="replay-felt">
+      <div class="replay-meta"><span id="replay-street"></span><span id="replay-pot"></span></div>
+      <div class="replay-cards" id="replay-board" aria-label="Community cards"></div>
+      <div class="replay-cards" id="replay-hero" aria-label="Your cards"></div>
+    </div>
+    <div aria-live="polite">
+      <h3 id="replay-action"></h3>
+      <p id="replay-detail"></p>
+    </div>
+    <div id="replay-shown"></div>
+    <div class="replay-progress"><progress id="replay-bar"></progress><span id="replay-step"></span></div>
+    <div class="replay-playback">
+      <button data-replay="back">Back</button><button data-replay="play">Play</button>
+      <button data-replay="step">Next</button><button data-replay="result">Result</button>
+    </div>
+  </dialog>
   <div id="settings" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="sheet settings-sheet">
       <div class="mhead"><h2 id="settings-title">Settings</h2><button id="settings-close" class="small">close</button></div>
