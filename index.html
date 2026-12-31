@@ -9,9 +9,9 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-DOpO_HgH.js"></script>
-  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-DjaQaxve.css">
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <script type="module" crossorigin src="/mesa-nights-poker/assets/index-DRoERqC2.js"></script>
+  <link rel="stylesheet" crossorigin href="/mesa-nights-poker/assets/index-DuQqaGwR.css">
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -91,6 +91,7 @@
     <div class="history-nav">
       <button data-replay="older">Older</button><strong id="replay-hand"></strong><button data-replay="newer">Newer</button>
     </div>
+    <div id="replay-pro-note" hidden><button type="button" data-replay="older">🔒 Full hand history is Pro — see Pro options</button><p>Replaying your last hand is always free.</p></div>
     <div id="replay-felt">
       <div class="replay-meta"><span id="replay-street"></span><span id="replay-pot"></span></div>
       <div class="replay-cards" id="replay-board" aria-label="Community cards"></div>
@@ -229,6 +230,7 @@
       <ul class="prolist">
         <li><b>Learn coach</b> — exact-math best play + EV on every hold / pull decision</li>
         <li><b>Quiz teacher mode</b> — grades every decision, accuracy, streaks, mistake review</li>
+        <li><b>Full hand history</b> — replay the last 200 Mesa Ring hands</li>
         <li><b>Hand history CSV export</b></li>
         <li><b>Turbo Deal</b> practice drills</li>
         <li><b>Quest 3 passthrough mixed reality</b> — the table in your real room</li>
@@ -375,6 +377,6 @@
     </div>
   </div>
 
-  <div id="loading">setting the table…</div>
+  <div id="loading">setting the table…</div>
 </body>
 </html>
