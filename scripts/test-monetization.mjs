@@ -147,8 +147,12 @@ if (fs.existsSync(workerLic)) {
 
 // service worker version + bypass
 const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
-check('sw VERSION mnp-v17', sw.includes("const VERSION = 'mnp-v17'"));
+check('sw VERSION mnp-v18', sw.includes("const VERSION = 'mnp-v18'"));
 check('sw bypasses /tables/ and config.json', sw.includes("includes('/tables/')") && sw.includes("endsWith('config.json')"));
+
+const replaySource = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
+check('replay history uses the shared Pro and license check', replaySource.includes("new RingReview(() => proUnlocked(), () => { requirePro('replay'); })"));
+check('upgrade card lists full hand history as Pro', fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes('<b>Full hand history</b>'));
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

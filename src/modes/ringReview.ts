@@ -16,14 +16,30 @@ export class RingReview {
   private timer?: number;
   private dialog = byId('replay-dialog') as HTMLDialogElement;
   private redraw?: () => void;
+  private upgrading = false;
+  private upgrade = byId('upgrade');
+  private upgradeHome = this.upgrade.parentElement!;
 
-  constructor() {
-    this.dialog.addEventListener('close', () => this.stop());
+  constructor(private readonly isPro: () => boolean, private readonly requestUpgrade: () => void) {
+    this.dialog.addEventListener('close', () => { if (!this.dialog.open) this.stop(); });
+    this.dialog.addEventListener('cancel', e => {
+      if (this.upgrading) {
+        e.preventDefault();
+        this.closeUpgrade();
+      }
+    });
+    new MutationObserver(() => {
+      if (this.upgrading && this.upgrade.hidden && this.dialog.open) this.closeUpgrade();
+    }).observe(this.upgrade, { attributes: true, attributeFilter: ['hidden'] });
     this.dialog.addEventListener('click', e => {
       const command = (e.target as HTMLElement).closest('button')?.dataset.replay;
       if (command) this.command(command);
     });
     this.dialog.addEventListener('keydown', e => {
+      if (this.upgrading) {
+        if (e.key === 'Escape') { e.preventDefault(); this.closeUpgrade(); }
+        return;
+      }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         this.command(e.key === 'ArrowLeft' ? 'back' : 'step');
@@ -42,6 +58,7 @@ export class RingReview {
     }
   }
   private load(i: number) {
+    if (!this.isPro()) i = this.history.length - 1;
     this.index = i;
     this.steps = replaySteps(this.history[i]);
     this.pos = 0;
@@ -50,8 +67,41 @@ export class RingReview {
     if (this.timer !== undefined) window.clearInterval(this.timer);
     this.timer = undefined;
   }
+  private releaseUpgrade() {
+    this.upgrading = false;
+    this.upgrade.hidden = true;
+    if (this.upgrade.parentElement !== this.upgradeHome) {
+      this.upgradeHome.insertBefore(this.upgrade, byId('terms'));
+    }
+    for (const child of Array.from(this.dialog.children)) (child as HTMLElement).inert = false;
+  }
+  private closeUpgrade() {
+    if (!this.upgrading) return;
+    const web = this.dialog.open;
+    this.releaseUpgrade();
+    if (this.steps.length) this.draw();
+    if (web) this.dialog.querySelector<HTMLButtonElement>('.history-nav [data-replay="older"]')?.focus({ preventScroll: true });
+  }
+  private enforceAccess() {
+    if (!this.history.length || !this.steps.length) return;
+    if (!this.isPro() && this.index !== this.history.length - 1) {
+      this.pause();
+      this.load(this.history.length - 1);
+    }
+    if (this.isPro() && this.upgrading) {
+      const web = this.dialog.open;
+      this.releaseUpgrade();
+      if (web) this.dialog.querySelector<HTMLButtonElement>('.history-nav [data-replay="older"]')?.focus({ preventScroll: true });
+    }
+  }
+  sync() {
+    if (!this.dialog.open && !this.redraw) return;
+    if (!this.steps.length) return;
+    this.draw();
+  }
   stop() {
     this.pause();
+    if (this.upgrading) this.releaseUpgrade();
     if (this.dialog.open) this.dialog.close();
     this.redraw = undefined;
     this.steps = [];
@@ -62,12 +112,35 @@ export class RingReview {
   private draw() { if (this.redraw) this.redraw(); else this.drawWeb(); }
   command(id: string) {
     if (!this.steps.length) return;
+    this.enforceAccess();
+    if (this.upgrading) {
+      if (id === 'upgrade-close') this.closeUpgrade();
+      else if (id === 'upgrade-unlock') {
+        byId('preview-pro').click();
+        this.enforceAccess();
+        this.draw();
+      } else if (id === 'close') this.stop();
+      return;
+    }
     const wasPlaying = this.timer !== undefined;
     this.pause();
     switch (id) {
       case 'close': this.stop(); return;
-      case 'older': if (this.index > 0) this.load(this.index - 1); break;
-      case 'newer': if (this.index + 1 < this.history.length) this.load(this.index + 1); break;
+      case 'older':
+      case 'newer':
+        if (!this.isPro()) {
+          this.upgrading = true;
+          if (!this.redraw) {
+            // The replay is a modal dialog; put the existing upgrade card inside its top layer.
+            for (const child of Array.from(this.dialog.children)) (child as HTMLElement).inert = true;
+            this.dialog.append(this.upgrade);
+          }
+          this.requestUpgrade();
+          if (!this.redraw) byId('upgrade-close').focus({ preventScroll: true });
+        } else if (id === 'older') {
+          if (this.index > 0) this.load(this.index - 1);
+        } else if (this.index + 1 < this.history.length) this.load(this.index + 1);
+        break;
       case 'back': if (this.pos > 0) this.pos--; break;
       case 'step': if (!this.last) this.pos++; break;
       case 'result': this.pos = this.steps.length - 1; break;
@@ -85,7 +158,9 @@ export class RingReview {
   }
 
   private drawWeb() {
+    this.enforceAccess();
     const s = this.steps[this.pos];
+    const pro = this.isPro();
     const cards = (id: string, hand: Card[], total: number) => {
       const row = byId(id);
       row.replaceChildren();
@@ -119,13 +194,20 @@ export class RingReview {
     const button = (id: string) => this.dialog.querySelector<HTMLButtonElement>('[data-replay="' + id + '"]')!;
     button('back').disabled = !this.pos;
     button('step').disabled = button('result').disabled = this.last;
-    button('older').disabled = this.index === 0;
+    const older = this.dialog.querySelector<HTMLButtonElement>('.history-nav [data-replay="older"]')!;
+    older.disabled = pro && this.index === 0;
+    older.textContent = pro ? 'Older' : 'Older · Pro';
+    older.classList.toggle('replay-locked', !pro);
+    if (pro) older.removeAttribute('aria-label');
+    else older.setAttribute('aria-label', 'Older hands locked. Pro feature. Open upgrade options.');
+    byId('replay-pro-note').hidden = pro;
     button('newer').disabled = this.index === this.history.length - 1;
     button('play').textContent = this.playback;
   }
 
   // Reuse the table's floating panel texture and hit regions in VR and MR.
   drawVR(ctx: CanvasRenderingContext2D, button: Button) {
+    this.enforceAccess();
     const s = this.steps[this.pos];
     if (!s) return;
     const text = (str: string, x: number, y: number, size: number, w: number, color = '#f8f5e7') => {
@@ -136,9 +218,28 @@ export class RingReview {
       ctx.fillText(str, x, y, w);
     };
     const gold = '#ffda89';
+    if (this.upgrading) {
+      const content = (id: string) => (byId(id).textContent ?? '').trim();
+      text(content('upgrade-title'), 520, 66, 52, 940, gold);
+      text('Older hands are Pro. Replaying your last hand is always free.', 640, 160, 38, 1160);
+      const features = Array.from(this.upgrade.querySelectorAll('.prolist li b'));
+      features.forEach((f, i) => text(f.textContent ?? '', i % 2 === 0 ? 345 : 935, 245 + Math.floor(i / 2) * 55, 36, 550, '#abe8d1'));
+      text(content('upgrade-price'), 640, 455, 38, 1160, gold);
+      text((this.upgrade.querySelector('.freebadge')?.textContent ?? '').trim(), 640, 520, 36, 1160);
+      const unlock = byId('preview-pro') as HTMLButtonElement;
+      const note = unlock.nextElementSibling?.textContent?.trim() ?? '';
+      text(note, 640, 620, 34, 1160);
+      button('upgrade-close', 46, 735, 580, 90, 'BACK TO REPLAY', true);
+      button('upgrade-unlock', 654, 735, 582, 90, content('preview-pro').toUpperCase(), !unlock.disabled, true);
+      return;
+    }
     text('HAND #' + this.history[this.index].handNo, 190, 66, 44, 298, gold);
-    button('older', 380, 26, 222, 80, 'OLDER', this.index > 0);
-    button('newer', 630, 26, 222, 80, 'NEWER', this.index < this.history.length - 1);
+    if (this.isPro()) {
+      button('older', 380, 26, 222, 80, 'OLDER', this.index > 0);
+      button('newer', 630, 26, 222, 80, 'NEWER', this.index < this.history.length - 1);
+    } else {
+      button('older', 380, 26, 642, 80, 'OLDER HANDS  ·  PRO', true);
+    }
     ctx.fillStyle = '#0b3939';
     ctx.beginPath(); ctx.roundRect(40, 130, 1200, 224, 26); ctx.fill();
     text('YOU', 202, 174, 34, 220, gold);

@@ -126,10 +126,86 @@ async function scenario(label, viewport, mobile) {
   }
   s = await state(page);
   check(label + ': several hands played, history grows', s.historyCount >= 4, 'history ' + s.historyCount);
+  // Replay access: free players see the latest hand; Pro players browse all recorded hands.
+  {
+    const hands = await page.evaluate(() => window.__MNP__.ring.history().map(h => h.handNo));
+    const latest = 'Hand #' + hands.at(-1), previous = 'Hand #' + hands.at(-2);
+    const handName = () => page.textContent('#replay-hand');
+    const older = '#replay-dialog .history-nav [data-replay="older"]';
+    const newer = '#replay-dialog .history-nav [data-replay="newer"]';
+    const setPro = async (on) => page.evaluate(v => { if (window.__MNP__.license().proUnlocked !== v) document.getElementById('pro-toggle').click(); }, on);
+    const press = async sel => mobile ? page.tap(sel) : page.click(sel);
+
+    await setPro(false);
+    await press('#ring-replay');
+    check(label + ': free replay opens latest hand', await handName() === latest);
+    const locked = await page.$eval(older, e => ({ disabled: e.disabled, text: e.textContent }));
+    check(label + ': free older-hands control shows Pro', !locked.disabled && /Pro/.test(locked.text) && await visible(page, '#replay-pro-note'), locked.text);
+    const replayLayout = await page.evaluate(() => {
+      const els = [...document.querySelectorAll('#replay-dialog .history-nav > *, #replay-pro-note button, #replay-pro-note p, #replay-felt')].filter(e => !e.hidden);
+      const rs = els.map(e => e.getBoundingClientRect());
+      return rs.every((a, i) => a.left >= 0 && a.right <= innerWidth + 1 && rs.every((b, j) => {
+        if (i >= j) return true;
+        return Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 2 || Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) <= 2;
+      }));
+    });
+    check(label + ': locked replay controls readable without overlaps', replayLayout);
+    if (shots) await page.screenshot({ path: path.join(proof, 'mesa-ring-' + label + '-replay-free.png') });
+    await press('#replay-dialog [data-replay="step"]');
+    check(label + ': free player steps through latest hand', (await page.textContent('#replay-step')).startsWith('2 /'));
+    await press(older);
+    const upgradeClickable = await page.evaluate(() => {
+      const u = document.getElementById('upgrade'), b = document.getElementById('upgrade-close');
+      if (u.hidden) return false;
+      const r = b.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('#upgrade') === u;
+    });
+    check(label + ': locked older hands opens existing upgrade card', upgradeClickable && await handName() === latest);
+    if (shots) await page.screenshot({ path: path.join(proof, 'mesa-ring-' + label + '-replay-upgrade.png') });
+    await press('#upgrade-close');
+    await page.waitForTimeout(50);
+    check(label + ': closing upgrade returns to latest replay', await page.$eval('#replay-dialog', e => e.open) && await handName() === latest && !(await visible(page, '#upgrade')));
+
+    await press(older);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
+    check(label + ': Escape closes only the upgrade card', await page.$eval('#replay-dialog', e => e.open) && !(await visible(page, '#upgrade')));
+
+    for (const action of ['older', 'newer']) {
+      await page.evaluate(a => document.querySelector('#replay-dialog .history-nav [data-replay="' + a + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true })), action);
+      check(label + ': free ' + action + ' cannot open older history', await handName() === latest);
+      await page.evaluate(() => document.getElementById('upgrade-close').click());
+      await page.waitForTimeout(30);
+    }
+
+    await press(older);
+    await press('#preview-pro');
+    await page.waitForTimeout(50);
+    check(label + ': upgrading unlocks history controls', !(await visible(page, '#upgrade')) && !(await visible(page, '#replay-pro-note')) && (await page.textContent(older)).trim() === 'Older');
+    await press(older);
+    check(label + ': Pro opens older hand', await handName() === previous);
+    let first = await handName();
+    for (let i = 2; i < hands.length; i++) { await press(older); first = await handName(); }
+    check(label + ': Pro browses to oldest hand', first === 'Hand #' + hands[0] && await page.$eval(older, e => e.disabled));
+    for (let i = 1; i < hands.length; i++) await press(newer);
+    check(label + ': Pro browses back to latest hand', await handName() === latest && await page.$eval(newer, e => e.disabled));
+    await press(older);
+    await setPro(false);
+    check(label + ': switching to free returns to latest hand', await handName() === latest && await visible(page, '#replay-pro-note'));
+    check(label + ': free history remains recorded', await page.evaluate(() => window.__MNP__.ring.history().length) === hands.length);
+    await press('#replay-dialog [data-replay="close"]');
+    await setPro(true);
+  }
+
   const before = stacksSum(s);
 
-  // reset chips
-  await page.click('#reset');
+  // reset chips (moved into Settings on smaller screens)
+  if (await page.locator('#reset').isVisible()) await page.click('#reset');
+  else {
+    await page.click('#settings-btn');
+    await page.click('#reset-settings');
+    await page.click('#settings-close');
+  }
   s = await state(page);
   check(label + ': reset $1,000 resets the whole table', s.seats.every((x) => x.stack === 1000) && s.phase === 'idle', JSON.stringify(s.seats.map((x) => x.stack)));
   void before;
@@ -205,6 +281,77 @@ await scenario('phone', { width: 390, height: 844 }, true);
   await gesture('palmUp', 'left');
   ui = await page.evaluate(() => window.__MNP__.vrUi());
   check('vr: left palm up opens menu', ui.panelOpen, String(ui.panelOpen));
+
+  // Finish the second hand, then check replay access in VR and MR previews.
+  await page.evaluate(() => window.__MNP__.act('vrSettings'));
+  await myTurn(page);
+  for (let k = 0; k < 12; k++) {
+    s = await state(page);
+    if (s.phase === 'showdown') break;
+    if (s.playerTurn && !s.busy) {
+      await page.evaluate(() => window.__MNP__.act('pull'));
+      await page.waitForTimeout(200);
+    }
+    await myTurn(page);
+  }
+  {
+    const hands = await page.evaluate(() => window.__MNP__.ring.history().map(h => h.handNo));
+    const setPro = on => page.evaluate(v => { if (window.__MNP__.license().proUnlocked !== v) document.getElementById('pro-toggle').click(); }, on);
+    // Capture the text drawn on the VR panel so the test can read the displayed hand.
+    await page.evaluate(() => {
+      const proto = CanvasRenderingContext2D.prototype;
+      const original = proto.fillText;
+      const clear = proto.clearRect;
+      window.__replayText = [];
+      proto.clearRect = function (...args) {
+        if (this.canvas.width === 1280 && this.canvas.height === 860) window.__replayText = [];
+        return clear.apply(this, args);
+      };
+      proto.fillText = function (text, ...args) {
+        if (this.canvas.width === 1280 && this.canvas.height === 860) window.__replayText.push(String(text));
+        return original.call(this, text, ...args);
+      };
+      window.__restoreReplayText = () => { proto.fillText = original; proto.clearRect = clear; };
+    });
+    const shownHand = () => page.evaluate(() => window.__replayText.find(t => t.startsWith('HAND #')));
+    const has = async id => (await page.evaluate(() => window.__MNP__.vrUi())).regions.some(r => r.id === id);
+    const press = async id => {
+      const r = (await page.evaluate(() => window.__MNP__.vrUi())).regions.find(g => g.id === id);
+      if (!r) throw new Error('Missing VR control: ' + id);
+      await page.mouse.move(5, 5);
+      await page.mouse.click(r.x, r.y);
+      await page.waitForTimeout(180);
+    };
+    for (const mode of ['vr', 'mr']) {
+      await page.evaluate(mr => { window.__MNP__.vrPreview(false); window.__MNP__.vrPreview(true, mr); }, mode === 'mr');
+      await page.mouse.move(5, 5);
+      await setPro(false);
+      await page.evaluate(() => window.__MNP__.act('ringReplay'));
+      check(mode + ': free replay opens latest hand', hands.length >= 2 && await shownHand() === 'HAND #' + hands.at(-1), String(await shownHand()));
+      check(mode + ': locked older-hands control is clickable', await has('review:older') && !(await has('review:newer')) && await page.evaluate(() => window.__replayText.some(t => t.includes('OLDER HANDS') && t.includes('PRO'))));
+      if (shots && mode === 'vr') await page.screenshot({ path: path.join(proof, 'mesa-ring-vr-replay-free.png') });
+      await press('review:step');
+      check(mode + ': free player steps through latest hand', await page.evaluate(() => window.__replayText.some(t => /^2 \/ /.test(t))));
+      await press('review:older');
+      check(mode + ': locked control opens upgrade card in 3D', await has('review:upgrade-close') && await page.evaluate(() => !document.getElementById('upgrade').hidden && window.__replayText.includes('Unlock Mesa Nights Poker Pro')));
+      if (shots && mode === 'vr') await page.screenshot({ path: path.join(proof, 'mesa-ring-vr-replay-upgrade.png') });
+      await press('review:upgrade-close');
+      check(mode + ': back to replay keeps latest hand', await shownHand() === 'HAND #' + hands.at(-1));
+      await press('review:older');
+      await press('review:upgrade-unlock');
+      check(mode + ': Pro unlocks Older and Newer', await page.evaluate(() => window.__MNP__.license().proUnlocked && window.__replayText.includes('OLDER') && window.__replayText.includes('NEWER')));
+      for (let i = hands.length - 2; i >= 0; i--) await press('review:older');
+      check(mode + ': Pro browses to oldest hand', await shownHand() === 'HAND #' + hands[0], String(await shownHand()));
+      await press('review:newer');
+      check(mode + ': Pro browses newer hand', await shownHand() === 'HAND #' + hands[1], String(await shownHand()));
+      await setPro(false);
+      check(mode + ': switching to free returns to latest hand', await shownHand() === 'HAND #' + hands.at(-1));
+      await press('close');
+    }
+    await page.evaluate(() => { window.__restoreReplayText(); window.__MNP__.vrPreview(false); window.__MNP__.vrPreview(true); });
+    await setPro(true);
+  }
+
   s = await state(page);
   check('vr: draw calls modest', s.drawCalls < 220, String(s.drawCalls));
   check('vr: 0 console errors', errors.length === 0, errors.slice(0, 4).join(' | '));

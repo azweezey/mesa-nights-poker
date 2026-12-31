@@ -97,7 +97,7 @@ No-limit Texas Hold'em, you against 5 computer players (Sage tight, Dusty loose-
 - Tests: `node scripts/test-mesaring.mjs` (rules, side pots, splits, chip conservation, bot fairness) and `node scripts/verify-mesaring.mjs [url] [--shots]` (desktop, phone, VR preview).
 
 ### Reviewing Mesa Ring hands
-After a hand, choose **Replay** beside **Next Hand** in VR, MR or the browser. Use Back and Next to step through each bet, Play to watch, or Result to jump to the payouts. Older and Newer browse the last 200 completed hands available in this page. Reloading clears that history. Only hands shown at showdown are revealed alongside your own cards. Close returns to the same stacks. Replays are free.
+After a hand, choose **Replay** beside **Next Hand** in VR, MR or the browser. Use Back and Next to step through each bet, Play to watch, or Result to jump to the payouts. Replaying the most recent hand is **free** for everyone. Browsing older hands with Older and Newer is part of **Pro** (the last 200 completed hands available in this page). History is still recorded for free players; their locked older-hands control shows a Pro note that opens the upgrade card, on phone, desktop and in VR/MR. Reloading clears that history. Only hands shown at showdown are revealed alongside your own cards. Close returns to the same stacks.
 
 Controller triggers and hand pinches now use a single selection per press. The laser follows the same aim used to select a button. Table height and chip reset are available in Settings. In Mesa Ring the play controls sit beside your cards, with the logo below the community cards. If audio cannot start, press Retry.
 
@@ -106,6 +106,7 @@ Run `node scripts/test-xr-input.mjs` and `node scripts/test-ring-replay.mjs` for
 ## Pro Trainer features
 - **Exact-EV Strategy Coach** with two modes: **Learn** (shows the best Hold / Pull play and its EV before you decide) and **Quiz** (grades your decision after you make it).
 - **Trainer & Stats** sheet: accuracy, total EV, mistakes, and a decision log, with **CSV export**.
+- **Full Mesa Ring hand history**: replay any of the last 200 completed hands (the most recent hand is free).
 - **Turbo Deal**: halves every deal animation.
 - **Starting Bankroll presets**: $1,000 / $2,500 / $5,000.
 - **Quest 3 mixed reality**: `immersive-ar` passthrough puts the table in your real room (falls back to `immersive-vr`).
@@ -170,6 +171,6 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 ## Table branding + Pro license hooks (app side)
 - Branded tables: `?table=<slug>` or `/t/<slug>` loads `https://poker.mesanights.vip/tables/<slug>/config.json` (override with `VITE_API_BASE`), `cache: 'no-store'`, 3 s timeout. No slug, offline, timeout or 404 = default Mesa Nights Poker table, so offline PWA play is unchanged.
 - Config fields used: `feltColor` (#rrggbb) and `feltLogoUrl` (https) are painted into the existing felt canvas, `cardBackUrl` (https) into the shared card-back texture (0 extra draw calls), `brandName` on the felt title, `ctaLabel` + `ctaUrl` (https) as a small HUD link badge, `allowedModes` limits the Game Mode switcher (Settings + VR Settings), `active: false` shows "Table Paused — Contact Host" and blocks play.
-- Service worker `mnp-v17` never caches `/tables/` or `config.json`.
+- Service worker `mnp-v18` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.

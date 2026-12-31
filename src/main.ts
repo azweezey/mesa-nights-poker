@@ -962,7 +962,7 @@ const bj = new DesertBlackjackGame();
 const isBJ = () => gameMode === 'desert-blackjack';
 const isRing = () => gameMode === 'mesa-ring';
 // Mesa Ring Hold'em (no-limit, you + 5 computer players). Controller lives in modes/mesaRingUi.ts.
-const review = new RingReview();
+const review = new RingReview(() => proUnlocked(), () => { requirePro('replay'); });
 const ring: MesaRingMode = new MesaRingMode({
   $, scene, money,
   feltY: () => FELT_Y,
@@ -1886,7 +1886,7 @@ function renderPaytableForMode() {
 // ---------- Pro Trainer: coach mode, quiz grading, stats, presets, Free vs Pro preview gate ----------
 // Pro Preview is ON by default so the Pro features can be tested; "switch to free view" shows the locked upgrade card.
 // No checkout exists yet. Play chips are always free.
-type ProFeature = 'coach' | 'csv' | 'turbo' | 'mr';
+type ProFeature = 'coach' | 'csv' | 'turbo' | 'mr' | 'replay';
 const COACH_KEY = 'mnp-coach-mode-v1';
 const STATS_KEY = 'mnp-trainer-stats-v1';
 const PRO_KEY = 'mnp-pro-preview-v1';
@@ -4751,6 +4751,7 @@ function setProPreview(on: boolean) {
   proPreview = on;
   lsSet(PRO_KEY, on ? '1' : '0');
   if (!on && turbo) { turbo = false; lsSet(TURBO_KEY, '0'); }
+  review.sync();
   refreshTrainerUi();
   refresh();
 }
@@ -6056,7 +6057,7 @@ const licensePromise = resolveLicense();
 loadModels().then(() => {
   refreshTrainerUi();
   gameMode = parseGameMode(lsGet(GAME_MODE_KEY));
-  licensePromise.then((r) => { if (LICENSE_ENFORCED) { licensedPro = r.licensed; setupUpgradeCard(); refreshTrainerUi(); refresh(); } }).catch(() => {});
+  licensePromise.then((r) => { if (LICENSE_ENFORCED) { licensedPro = r.licensed; setupUpgradeCard(); review.sync(); refreshTrainerUi(); refresh(); } }).catch(() => {});
   setupUpgradeCard();
   tableConfigPromise.then((cfg) => applyTableConfig(cfg)).catch(() => { brandingReady = true; });
   if (isD3()) { d3.bankroll = game.bankroll; d3.unit = game.unit; d3.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
