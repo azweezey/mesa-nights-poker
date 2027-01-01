@@ -19,9 +19,12 @@
     <div class="stat"><span>bankroll</span><b id="bankroll">$1,000</b></div>
     <div class="stat"><span>on table</span><b id="stake">$0</b></div>
     <div class="stat grow"><span>status</span><b id="status">pick a chip and press deal</b></div>
+    <button id="friends-btn" class="icon" aria-label="play with friends">friends</button>
     <button id="settings-btn" class="icon" aria-label="settings and music player">settings</button>
     <button id="paytable-btn" class="icon">paytable</button>
   </div>
+
+  <div id="live-bar" class="hud" hidden aria-live="polite"></div>
 
   <div id="viewbar" class="hud" role="group" aria-label="seat and walk controls">
     <span class="vlbl">seat</span>
@@ -155,6 +158,7 @@
           <li>left palm up, look at your wrist: show / hide the VR menu</li>
         </ul>
       </div>
+      <button id="open-friends" class="primary wide">play with friends (private table)</button>
       <button id="open-player" class="primary wide">open music player</button>
       <button id="open-terms" class="small wide">terms &amp; privacy</button>
       <p class="snote">mesa nights music · josh's own tracks · play chips only</p>
@@ -230,6 +234,7 @@
         <li><b>Learn coach</b> — exact-math best play + EV on every hold / pull decision</li>
         <li><b>Quiz teacher mode</b> — grades every decision, accuracy, streaks, mistake review</li>
         <li><b>Full hand history</b> — replay the last 200 Mesa Ring hands</li>
+        <li><b>Host private tables</b> — create a Hold &amp; Pull table with a share link &amp; code (guests join free)</li>
         <li><b>Hand history CSV export</b></li>
         <li><b>Turbo Deal</b> practice drills</li>
         <li><b>Quest 3 passthrough mixed reality</b> — the table in your real room</li>
@@ -347,6 +352,50 @@
         <p id="bj-br-formula" class="snote left"></p>
         <p id="bj-br-warn" class="snote left bjwarn" hidden></p>
         <p id="bj-br-note" class="snote left bjedunote"></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="friends" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="friends-title">
+    <div class="sheet friends-sheet">
+      <div class="mhead">
+        <h2 id="friends-title">Play with Friends</h2>
+        <span id="friends-status" class="live-pill live-st-idle">Not connected</span>
+        <button id="friends-close" class="small">close</button>
+      </div>
+      <p id="friends-msg" class="live-msg" hidden></p>
+
+      <div id="friends-lobby">
+        <label class="live-field">
+          <span class="slbl">display name</span>
+          <input id="friends-name" type="text" maxlength="16" placeholder="Player" autocomplete="off" />
+        </label>
+        <p class="snote left">Hold &amp; Pull · 2–6 players at one table · play chips only · coach stays off with friends</p>
+        <button id="friends-create" class="primary wide">create private table (Hold &amp; Pull)</button>
+        <div class="live-join-row">
+          <input id="friends-code" type="text" maxlength="6" placeholder="TABLE CODE" autocomplete="off" aria-label="6-character table code" />
+          <button id="friends-join" class="good">join (free)</button>
+        </div>
+        <button id="friends-resume" class="small wide" hidden>reconnect</button>
+      </div>
+
+      <div id="friends-room" hidden>
+        <div class="live-code-box">
+          <div><span class="slbl">table code</span><b id="friends-room-code">------</b></div>
+          <div class="live-code-acts">
+            <button id="friends-copy-link" class="small">copy share link</button>
+            <button id="friends-leave" class="warn small">leave</button>
+          </div>
+        </div>
+        <div id="friends-seats" class="live-seats" role="list"></div>
+        <div id="friends-host-bar" class="live-host-bar" hidden>
+          <button id="friends-start" class="good">deal now</button>
+          <button id="friends-pause" class="small">pause table</button>
+        </div>
+        <div class="live-emote-wrap">
+          <span class="slbl">emotes</span>
+          <div id="friends-emotes" class="live-emotes"></div>
+        </div>
       </div>
     </div>
   </div>
