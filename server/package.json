@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Server-authoritative multiplayer WebSocket server for Mesa Nights Poker (play chips only).",
   "scripts": {
-    "start": "node src/index.mjs",
+    "start": "node src/start.mjs",
     "test": "node test/server.test.mjs"
   },
   "dependencies": {

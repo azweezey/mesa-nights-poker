@@ -33,7 +33,7 @@ npm ci --omit=dev
 # Start under PM2 bound to 127.0.0.1:8790
 HOST=127.0.0.1 PORT=8790 \
 ALLOWED_ORIGINS="https://azweezey.github.io,https://mesanights.vip" \
-pm2 start src/index.mjs --name mesa-nights-poker-live --time
+pm2 start src/start.mjs --name mesa-nights-poker-live --time
 
 pm2 save
 ```
