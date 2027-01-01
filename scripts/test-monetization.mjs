@@ -147,7 +147,7 @@ if (fs.existsSync(workerLic)) {
 
 // service worker version + bypass
 const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
-check('sw VERSION mnp-v19', sw.includes("const VERSION = 'mnp-v19'"));
+check('sw VERSION mnp-v20', sw.includes("const VERSION = 'mnp-v20'"));
 check('sw bypasses /tables/ and config.json', sw.includes("includes('/tables/')") && sw.includes("endsWith('config.json')"));
 
 const replaySource = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');

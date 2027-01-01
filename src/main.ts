@@ -516,6 +516,8 @@ scene.add(shadow);
 const loader = new GLTFLoader();
 const loadGlb = (url: string) => new Promise<THREE.Group>((res, rej) => loader.load(url, (g) => res(g.scene), undefined, rej));
 const modelsLoaded: Record<string, boolean> = {};
+const bootNotes: string[] = [];
+let bootFinished = false;
 
 function tuneMaterials(root: THREE.Object3D) {
   root.traverse((o) => {
@@ -560,8 +562,36 @@ function applyTableDrop() {
   tableModel.updateMatrixWorld(true);
 }
 
+// simple stand-in table used when the .glb models fail or take too long, so the game still opens
+function buildFallbackModels() {
+
+  const table = new THREE.Group();
+  table.name = 'fallback-table';
+  const felt = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 0.02, 48), new THREE.MeshStandardMaterial({ color: '#0f5959', roughness: 0.95 }));
+  felt.name = 'felt'; felt.scale.z = 0.64 / 0.86; felt.position.y = FELT_Y - 0.012;
+  const rail = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.06, 12, 48), new THREE.MeshStandardMaterial({ color: '#4a2416', roughness: 0.5 }));
+  rail.name = 'rail'; rail.rotation.x = Math.PI / 2; rail.scale.y = 0.7; rail.position.y = FELT_Y;
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, Math.max(0.2, FELT_Y - 0.04), 20), new THREE.MeshStandardMaterial({ color: '#2a1a14', roughness: 0.6 }));
+  column.name = 'column'; column.position.y = Math.max(0.2, FELT_Y - 0.04) / 2;
+  table.add(felt, rail, column);
+  tableModel = table;
+  scene.add(table);
+  const tray = new THREE.Group(); tray.name = 'tray';
+  const shoe = new THREE.Group(); shoe.name = 'shoe';
+  trayProp = tray; shoeProp = shoe;
+}
+
 async function loadModels() {
-  const [table, props] = await Promise.all([loadGlb(BASE + 'models/poker-table.glb'), loadGlb(BASE + 'models/casino-props.glb')]);
+  let table: THREE.Group, props: THREE.Group;
+  try {
+    [table, props] = await Promise.all([loadGlb(BASE + 'models/poker-table.glb'), loadGlb(BASE + 'models/casino-props.glb')]);
+  } catch (e) {
+    console.warn('table models unavailable, using simple fallback table', e);
+    bootNotes.push('models: ' + ((e as any)?.message ?? e));
+    buildFallbackModels();
+    return;
+  }
+  if (bootFinished) return; // the boot watchdog already opened the fallback table
   modelsLoaded['poker-table.glb'] = true;
   modelsLoaded['casino-props.glb'] = true;
   tuneMaterials(table); tuneMaterials(props);
@@ -5940,9 +5970,11 @@ function gestureDebug() {
 let swState = 'unregistered';
 if ('serviceWorker' in navigator && window.isSecureContext) {
   addEventListener('load', () => {
-    navigator.serviceWorker.register(BASE + 'sw.js', { scope: BASE }).then((reg) => {
+    navigator.serviceWorker.register(BASE + 'sw.js', { scope: BASE, updateViaCache: 'none' }).then((reg) => {
       swState = reg.active ? 'active' : reg.installing ? 'installing' : reg.waiting ? 'waiting' : 'registered';
       reg.addEventListener('updatefound', () => { swState = 'installing'; });
+      // ask for a fresh sw.js on every visit so a new deploy takes over even if the browser skips its own update check
+      reg.update().catch(() => {});
       navigator.serviceWorker.ready.then(() => { swState = 'active'; }).catch(() => {});
     }).catch(() => { swState = 'failed'; });
   });
@@ -6334,22 +6366,56 @@ const tableConfigPromise = loadTableConfig(location, API_BASE);
 const licensePromise = resolveLicense();
 
 // ---------- boot ----------
-loadModels().then(() => {
+(window as any).__mnpModuleStarted = true;
+function showBootNote(text: string) {
+  const note = document.getElementById('boot-note');
+  if (!note) return;
+  note.textContent = text;
+  note.hidden = false;
+}
+function finishBoot(note?: string) {
+  bootFinished = true;
+  $('loading').hidden = true;
+  if (note) showBootNote(note);
+  else { const n = document.getElementById('boot-note'); if (n) n.hidden = true; } // clear any slow-start note once the table is up
+}
+function enterSavedMode() {
+  const saved = parseGameMode(lsGet(GAME_MODE_KEY));
+  const enter = (mode: GameModeId) => {
+    gameMode = mode;
+    if (isD3()) { d3.bankroll = game.bankroll; d3.unit = game.unit; d3.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
+    if (isDH()) { dh.bankroll = game.bankroll; dh.unit = game.unit; dh.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
+    if (isDS()) { ds.bankroll = game.bankroll; ds.unit = game.unit; ds.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
+    if (isVP()) { vp.bankroll = game.bankroll; vp.unit = game.unit; vp.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
+    if (isBJ()) { bj.bankroll = game.bankroll; bj.unit = game.unit; bj.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
+    if (isRing()) { ring.enter(game.bankroll, game.unit); feltCount = -1; drawFeltMarks(game.handCount); }
+  };
+  try {
+    enter(saved);
+  } catch (e) {
+    console.warn('saved game mode failed to open, using Hold & Pull', e);
+    bootNotes.push('mode ' + saved + ': ' + ((e as any)?.message ?? e));
+    try { enter('hold-pull'); } catch (e2) { bootNotes.push('default mode: ' + ((e2 as any)?.message ?? e2)); gameMode = 'hold-pull'; }
+  }
+}
+async function boot() {
+  try {
+    await loadModels();
+  } catch (e) {
+    console.warn('model setup failed, using simple fallback table', e);
+    bootNotes.push('models: ' + ((e as any)?.message ?? e));
+    if (!tableModel) buildFallbackModels();
+  }
+  if (bootFinished) return;
+
   refreshTrainerUi();
-  gameMode = parseGameMode(lsGet(GAME_MODE_KEY));
   licensePromise.then((r) => { if (LICENSE_ENFORCED) { licensedPro = r.licensed; setupUpgradeCard(); review.sync(); refreshTrainerUi(); refresh(); } }).catch(() => {});
   setupUpgradeCard();
   tableConfigPromise.then((cfg) => applyTableConfig(cfg)).catch(() => { brandingReady = true; });
-  if (isD3()) { d3.bankroll = game.bankroll; d3.unit = game.unit; d3.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
-  if (isDH()) { dh.bankroll = game.bankroll; dh.unit = game.unit; dh.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
-  if (isDS()) { ds.bankroll = game.bankroll; ds.unit = game.unit; ds.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
-  if (isVP()) { vp.bankroll = game.bankroll; vp.unit = game.unit; vp.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
-  if (isBJ()) { bj.bankroll = game.bankroll; bj.unit = game.unit; bj.resetRound(); feltCount = -1; drawFeltMarks(game.handCount); }
-  if (isRing()) { ring.enter(game.bankroll, game.unit); feltCount = -1; drawFeltMarks(game.handCount); }
+  enterSavedMode();
   renderModePickers();
   renderPaytableForMode();
   refresh();
-  $('loading').hidden = true;
   const api = {
     state: () => ({ ...(isRing() ? ring.game.snapshot() : isBJ() ? bj.snapshot() : isVP() ? vp.snapshot() : isDS() ? ds.snapshot() : isDH() ? dh.snapshot() : isD3() ? d3.snapshot() : game.snapshot()), gameMode, busy, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, models: { ...modelsLoaded }, muted: sfx.muted, music: music.state(), sideDefaults: { ...DEFAULT_SIDE_ACTIVE }, chipsVisible: chipMesh.count }),
     rig: (cardsN: string[]) => { if (isBJ()) bj.rigged = cardsN.map(parseCard); else if (isVP()) vp.rigged = cardsN.map(parseCard); else if (isDS()) ds.rigged = cardsN.map(parseCard); else if (isDH()) dh.rigged = cardsN.map(parseCard); else if (isD3()) d3.rigged = cardsN.map(parseCard); else game.rigged = cardsN.map(parseCard); },
@@ -6449,7 +6515,22 @@ loadModels().then(() => {
     emote: (id: string) => live.sendEmote(id),
   };
   (window as any).__MNP__ = api;
-}).catch((e) => {
-  console.error('failed to load models', e);
-  $('loading').textContent = 'could not load the table: ' + (e?.message ?? e);
+  const notes = bootNotes.length ? 'opened with a fallback (' + bootNotes.join('; ') + '). tap to retry' : undefined;
+  finishBoot(notes);
+}
+boot().catch((e) => {
+  console.error('boot failed', e);
+  bootNotes.push('boot: ' + ((e as any)?.message ?? e));
+  try { if (!tableModel) buildFallbackModels(); } catch { /* ignore */ }
+  try { renderModePickers(); refresh(); } catch { /* ignore */ }
+  finishBoot('could not finish setting the table: ' + bootNotes.join('; ') + '. tap to retry');
 });
+
+// watchdog: whatever happens, never leave the "setting the table…" screen up for more than ~10 s
+setTimeout(() => {
+  if (bootFinished) return;
+  console.warn('boot watchdog: opening the table before loading finished');
+  try { if (!tableModel) buildFallbackModels(); } catch (e) { bootNotes.push('fallback: ' + ((e as any)?.message ?? e)); }
+  try { if (gameMode !== 'hold-pull') gameMode = 'hold-pull'; renderModePickers(); refresh(); } catch { /* ignore */ }
+  finishBoot('loading took too long' + (bootNotes.length ? ' (' + bootNotes.join('; ') + ')' : '') + '. tap to retry');
+}, 10000);
