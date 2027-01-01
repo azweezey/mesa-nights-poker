@@ -281,6 +281,7 @@ export function initLiveUi(hooks: LiveUiHooks) {
         bar.appendChild(em);
       }
     }
+    placeBar();
   }
 
   // Tick timer display once per second while in a timed decision
@@ -299,6 +300,33 @@ export function initLiveUi(hooks: LiveUiHooks) {
       }
     }
   } catch { /* ignore */ }
+
+  // Keep the bar directly under the actual top bar, and the desktop seat controls under the bar.
+  function placeBar() {
+    const top = document.getElementById('top');
+    const vb = document.getElementById('viewbar');
+    if (bar.hidden) { if (vb) vb.classList.remove('live-below'); return; }
+    if (top) {
+      let bottom = 0;
+      for (const c of Array.from(top.children)) {
+        const r = c.getBoundingClientRect();
+        if (r.height > 0) bottom = Math.max(bottom, r.bottom);
+      }
+      if (bottom > 0) bar.style.top = Math.ceil(bottom + 6) + 'px';
+    }
+    if (vb) {
+      vb.style.setProperty('--live-below', Math.ceil(bar.getBoundingClientRect().bottom + 8) + 'px');
+      vb.classList.add('live-below');
+    }
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => placeBar());
+    ro.observe(bar);
+    const top = document.getElementById('top');
+    if (top) { ro.observe(top); for (const c of Array.from(top.children)) ro.observe(c); }
+  }
+  window.addEventListener('resize', placeBar);
+  window.addEventListener('resize', () => requestAnimationFrame(() => placeBar()));
 
   return { openFriends, closeFriends, render };
 }

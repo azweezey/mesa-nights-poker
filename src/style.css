@@ -357,7 +357,7 @@ ul.gcheat li { padding: 1px 0; }
 /* ---------- Play with Friends (live multiplayer HUD & modal) ---------- */
 #live-bar {
   position: fixed; left: 8px; right: 8px; top: calc(env(safe-area-inset-top, 0px) + 56px);
-  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto;
+  display: flex; align-items: center; gap: 5px 8px; flex-wrap: wrap; overflow: visible;
   padding: 5px 10px; border-radius: 12px;
   background: rgba(10, 26, 30, 0.9); border: 1.5px solid rgba(243, 213, 138, 0.55);
   z-index: 12; scrollbar-width: none;
@@ -374,17 +374,17 @@ ul.gcheat li { padding: 1px 0; }
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #8ef0b0; display: inline-block; }
 .live-dot.live-st-offline { background: #ff7b6b; }
 .live-dot.live-st-connecting, .live-dot.live-st-reconnecting { background: #ffe28a; }
-.live-bar-seats { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.live-bar-seats { display: contents; }
 .live-seat-chip {
-  flex-shrink: 0; padding: 3px 9px; border-radius: 999px; font: bold 12px Arial, sans-serif;
+  flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 3px 9px; border-radius: 12px; font: bold 12px/1.25 Arial, sans-serif;
   background: rgba(20, 42, 48, 0.92); border: 1px solid rgba(214, 180, 110, 0.35); color: #e2f2ee;
-  white-space: nowrap;
+  white-space: normal; overflow-wrap: anywhere;
 }
 .live-seat-chip.me { border-color: #f3d58a; color: #fff; background: rgba(28, 92, 86, 0.92); }
 .live-seat-chip.turn { border-color: #8ef0b0; box-shadow: 0 0 0 1px rgba(142, 240, 176, 0.45); }
 .live-seat-chip.off { opacity: 0.6; color: #ffb0a0; }
 .live-bar-emote {
-  flex-shrink: 0; padding: 3px 9px; border-radius: 999px;
+  flex: 0 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; padding: 3px 9px; border-radius: 12px;
   background: rgba(243, 213, 138, 0.2); border: 1px solid #f3d58a; color: #ffe9b8;
   font: bold 12px Arial, sans-serif;
 }
@@ -439,6 +439,13 @@ ul.gcheat li { padding: 1px 0; }
   #top .stat { padding: 2px 6px; }
   #top .stat b { font-size: 15px; }
   #top button.icon { padding: 4px 7px; font-size: 12px; min-height: 36px; }
-  #live-bar { top: calc(env(safe-area-inset-top, 0px) + 104px); }
+  #live-bar { top: calc(env(safe-area-inset-top, 0px) + 104px); gap: 3px 4px; padding: 4px 5px; }
+  .live-bar-head { max-width: 100%; min-height: 24px; padding: 2px 9px; letter-spacing: 0.03em; }
+  .live-seat-chip { padding: 2px 5px; font-size: 11.5px; line-height: 1.2; }
+  .live-bar-emote { padding: 1px 6px; }
   #viewbar.live-hide-mobile { display: none !important; }
+}
+
+@media (min-width: 601px) {
+  #viewbar.live-below { top: var(--live-below, 106px); }
 }

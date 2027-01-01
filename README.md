@@ -171,7 +171,7 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 ## Table branding + Pro license hooks (app side)
 - Branded tables: `?table=<slug>` or `/t/<slug>` loads `https://poker.mesanights.vip/tables/<slug>/config.json` (override with `VITE_API_BASE`), `cache: 'no-store'`, 3 s timeout. No slug, offline, timeout or 404 = default Mesa Nights Poker table, so offline PWA play is unchanged.
 - Config fields used: `feltColor` (#rrggbb) and `feltLogoUrl` (https) are painted into the existing felt canvas, `cardBackUrl` (https) into the shared card-back texture (0 extra draw calls), `brandName` on the felt title, `ctaLabel` + `ctaUrl` (https) as a small HUD link badge, `allowedModes` limits the Game Mode switcher (Settings + VR Settings), `active: false` shows "Table Paused — Contact Host" and blocks play.
-- Service worker `mnp-v20` never caches `/tables/` or `config.json`.
+- Service worker `mnp-v21` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.
 

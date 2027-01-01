@@ -196,7 +196,7 @@ export const FELT = { x0: -0.9, x1: 0.9, z0: -0.46, z1: 0.46, w: 1800, h: 920 };
 export function feltToCanvas(x: number, z: number): [number, number] {
   return [((x - FELT.x0) / (FELT.x1 - FELT.x0)) * FELT.w, ((z - FELT.z0) / (FELT.z1 - FELT.z0)) * FELT.h];
 }
-export function feltTexture(circles: { x: number; z: number; label: string; caption?: string; captionAbove?: boolean; captionDx?: number }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[], titleOffset = 0): THREE.CanvasTexture {
+export function feltTexture(circles: { x: number; z: number; label: string; caption?: string; captionAbove?: boolean; captionDx?: number }[], cardSpots: { x: number; z: number; w: number; h: number; label?: string }[], titleOffset = 0, liveLayout = false): THREE.CanvasTexture {
   const { c, ctx } = canvas(FELT.w, FELT.h);
   // deep turquoise / agave-teal felt: brighter agave center fading to deep desert teal at the rail
   const fg = ctx.createRadialGradient(FELT.w / 2, FELT.h * 0.55, 80, FELT.w / 2, FELT.h * 0.55, FELT.w * 0.62);
@@ -292,10 +292,24 @@ export function feltTexture(circles: { x: number; z: number; label: string; capt
       a += half;
     }
   };
-  arcText((feltBrand.title || 'MESA NIGHTS POKER').toUpperCase().slice(0, 32), radius, 'bold 50px Georgia, serif', gold, 8);
-  ctx.font = 'bold 24px Arial, sans-serif';
-  ctx.fillStyle = cream;
-  ctx.fillText('ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', cx, feltToCanvas(0, -0.05 + titleOffset)[1]);
+  if (liveLayout) {
+    // live cards sit in one row behind the title, clear of the logo and subtitle
+    const title = (feltBrand.title || 'MESA NIGHTS POKER').toUpperCase().slice(0, 32);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 50px Georgia, serif';
+    ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(4, 28, 30, 0.85)'; ctx.lineJoin = 'round';
+    ctx.strokeText(title, cx, feltToCanvas(0, 0.105)[1], 1100);
+    ctx.fillStyle = gold;
+    ctx.fillText(title, cx, feltToCanvas(0, 0.105)[1], 1100);
+    ctx.font = 'bold 24px Arial, sans-serif';
+    ctx.fillStyle = cream;
+    ctx.fillText('ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', cx, feltToCanvas(0, 0.153)[1]);
+  } else {
+    arcText((feltBrand.title || 'MESA NIGHTS POKER').toUpperCase().slice(0, 32), radius, 'bold 50px Georgia, serif', gold, 8);
+    ctx.font = 'bold 24px Arial, sans-serif';
+    ctx.fillStyle = cream;
+    ctx.fillText('ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', cx, feltToCanvas(0, -0.05 + titleOffset)[1]);
+  }
 
   for (const s of cardSpots) {
     const [x, y] = feltToCanvas(s.x - s.w / 2, s.z - s.h / 2);
@@ -336,7 +350,7 @@ export class Board {
     this.canvas = c; this.ctx = ctx;
     this.texture = tex(c);
   }
-  draw(status: string, detail: string, highlight: string | null, subtitle = 'ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', rowsOverride: [string, string][] | null = null) {
+  draw(status: string, detail: string, highlight: string | null, subtitle = 'ARIZONA DESERT LOUNGE  ·  PLAY CHIPS ONLY', rowsOverride: [string, string][] | null = null, liveResults: { name: string; result: string }[] | null = null) {
     const ctx = this.ctx, W = 1280, H = 800;
     ctx.fillStyle = '#0b2a2b'; ctx.fillRect(0, 0, W, H);
     ctx.strokeStyle = '#c8824f'; ctx.lineWidth = 14; ctx.strokeRect(12, 12, W - 24, H - 24);
@@ -354,12 +368,14 @@ export class Board {
       ['Full House', '11 : 1'], ['Flush', '8 : 1'], ['Straight', '5 : 1'],
       ['Three of a Kind', '3 : 1'], ['Two Pair', '2 : 1'], ['Pair of 10s or Better', '1 : 1'],
     ];
-    const rowStep = rows.length > 9 ? 42 : 50;
-    ctx.font = 'bold 40px Arial, sans-serif';
+    ctx.font = 'bold 32px Arial, sans-serif';
+    const grid = liveResults && liveResults.length > 0 && ctx.measureText(detail).width > W - 120 ? liveResults : null;
+    const rowStep = grid ? Math.min(50, Math.floor((500 - 212) / Math.max(1, rows.length - 1))) : rows.length > 9 ? 42 : 50;
+    ctx.font = grid ? 'bold 30px Arial, sans-serif' : 'bold 40px Arial, sans-serif';
     rows.forEach(([n, o], i) => {
       const y = 212 + i * rowStep;
       const hit = highlight && (highlight === n || highlight.startsWith(n) || (n === 'Pair of 10s or Better' && /^Pair of (10s|Jacks|Queens|Kings|Aces)$/.test(highlight)) || (n === 'Straight Flush' && highlight.startsWith('Straight Flush')));
-      if (hit) { ctx.fillStyle = 'rgba(216, 178, 94, 0.32)'; ctx.fillRect(70, y - 24, W - 140, 48); }
+      if (hit) { ctx.fillStyle = 'rgba(216, 178, 94, 0.32)'; if (grid) ctx.fillRect(70, y - rowStep / 2, W - 140, rowStep); else ctx.fillRect(70, y - 24, W - 140, 48); }
       ctx.textAlign = 'left'; ctx.fillStyle = hit ? '#fff4cf' : '#f4efe2';
       ctx.fillText(n, 100, y);
       ctx.textAlign = 'right'; ctx.fillStyle = hit ? '#fff4cf' : '#f3d58a';
@@ -371,7 +387,29 @@ export class Board {
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 44px Arial, sans-serif';
     fitText(ctx, status, W / 2, detail ? 700 : 716, W - 120);
-    if (detail) {
+    if (grid) {
+      ctx.fillStyle = '#06191a'; ctx.fillRect(44, 530, W - 88, 242);
+      ctx.strokeStyle = '#d8b25e'; ctx.lineWidth = 3; ctx.strokeRect(44, 530, W - 88, 242);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px Arial, sans-serif';
+      fitText(ctx, status, W / 2, 556, W - 120);
+      const cols = grid.length <= 4 ? 2 : 3;
+      const lines = Math.ceil(grid.length / cols);
+      const cw = (W - 120) / cols;
+      const ch = (768 - 578) / lines;
+      grid.forEach((g, i) => {
+        const x = 60 + cw * (i % cols + 0.5);
+        const y = 578 + ch * (Math.floor(i / cols) + 0.5);
+        const size = lines > 2 ? 20 : 26;
+        ctx.fillStyle = '#e9e2cf';
+        ctx.font = 'bold ' + size + 'px Arial, sans-serif';
+        fitText(ctx, g.name, x, y - (lines > 2 ? 12 : 17), cw - 16);
+        ctx.fillStyle = '#f3d58a';
+        ctx.font = 'bold ' + size + 'px Arial, sans-serif';
+        fitText(ctx, g.result, x, y + (lines > 2 ? 12 : 17), cw - 16);
+      });
+    } else if (detail) {
       ctx.fillStyle = '#f3d58a';
       ctx.font = 'bold 32px Arial, sans-serif';
       fitText(ctx, detail, W / 2, 742, W - 120);
@@ -383,7 +421,8 @@ export class Board {
 function fitText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number) {
   let size = parseInt(ctx.font.match(/(\d+)px/)![1], 10);
   while (ctx.measureText(text).width > maxW && size > 18) { size -= 2; ctx.font = ctx.font.replace(/\d+px/, size + 'px'); }
-  ctx.fillText(text, x, y);
+  if (ctx.measureText(text).width > maxW) ctx.fillText(text, x, y, maxW);
+  else ctx.fillText(text, x, y);
 }
 
 export type ButtonStyle = 'gold' | 'green' | 'red' | 'dark' | 'chip';

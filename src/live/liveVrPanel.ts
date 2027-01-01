@@ -20,6 +20,14 @@ const KEYPAD_ROWS = [
   ['Y', 'Z', '2', '3', '4', '5', '6', '7', '8', '9', '⌫'],
 ];
 
+// Draw the whole string, shrinking the font only as much as needed to fit the available width.
+function fitLine(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, size: number) {
+  let font = size;
+  ctx.font = 'bold ' + font + 'px Arial, sans-serif';
+  while (font > 18 && ctx.measureText(text).width > maxW) { font -= 1; ctx.font = 'bold ' + font + 'px Arial, sans-serif'; }
+  ctx.fillText(text, x, y, maxW);
+}
+
 export function drawVrFriendsTab(
   ctx: CanvasRenderingContext2D,
   PANEL_W: number,
@@ -52,12 +60,12 @@ export function drawVrFriendsTab(
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffb0a0';
     ctx.font = 'bold 26px Arial, sans-serif';
-    ctx.fillText(live.error.slice(0, 74), 50, 286);
+    fitLine(ctx, live.error, 50, 286, PANEL_W - 100, 26);
   } else if (live.notice) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#9ff0e6';
     ctx.font = 'bold 26px Arial, sans-serif';
-    ctx.fillText(live.notice.slice(0, 74), 50, 286);
+    fitLine(ctx, live.notice, 50, 286, PANEL_W - 100, 26);
   }
 
   // ---------- NOT IN A ROOM ----------
@@ -149,12 +157,11 @@ export function drawVrFriendsTab(
 
     ctx.textAlign = 'left';
     ctx.fillStyle = seat.connected ? '#ffffff' : '#ffb0a0';
-    ctx.font = 'bold 28px Arial, sans-serif';
     const tag = (seat.isHost ? '★ ' : '') + seat.name + (i === room.yourSeat ? ' (you)' : '');
-    ctx.fillText(tag, x + 18, y + 32);
+    const textW = live.isHost && i !== room.yourSeat ? colW - 116 - 18 - 12 : colW - 36;
+    fitLine(ctx, tag, x + 18, y + 30, textW, 28);
 
     ctx.fillStyle = '#cfe8e0';
-    ctx.font = 'bold 24px Arial, sans-serif';
     let sub = p ? money(p.bankroll) : '';
     if (!seat.connected) sub += ' · reconnecting';
     else if (g.phase === 'betting' && p) sub += p.ready ? ' · READY' : ' · picking bet';
@@ -164,7 +171,7 @@ export function drawVrFriendsTab(
       const sign = p.net > 0 ? '+' : p.net < 0 ? '−' : '';
       sub += ` · ${p.result.hand.name} (${sign}${money(Math.abs(p.net))})`;
     }
-    ctx.fillText(sub.slice(0, 44), x + 18, y + 64);
+    fitLine(ctx, sub, x + 18, y + 62, textW, 24);
 
     if (live.isHost && i !== room.yourSeat) {
       panelButton(ctx, 'live:kick:' + i, x + colW - 116, y + 14, 102, 54, 'KICK', { style: 'red', font: 26 });
@@ -191,6 +198,6 @@ export function drawVrFriendsTab(
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffe28a';
     ctx.font = 'bold 28px Arial, sans-serif';
-    ctx.fillText(`${live.lastEmote.emoji} ${live.lastEmote.name}: ${live.lastEmote.label}`, PANEL_W / 2, 818);
+    fitLine(ctx, `${live.lastEmote.emoji} ${live.lastEmote.name}: ${live.lastEmote.label}`, PANEL_W / 2, 818, PANEL_W - 100, 26);
   }
 }

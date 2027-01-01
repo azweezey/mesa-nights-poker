@@ -683,6 +683,7 @@ feltMarks.position.set(0, FELT_Y + 0.0012, 0);
 feltMarks.renderOrder = 1;
 scene.add(feltMarks);
 let feltCount = 0;
+let liveFeltLayout = false;
 function drawFeltMarks(n: number) {
   if (isD3()) n = 100; // desert 3-card felt layout (ante / play / cactus circles + dealer slots)
   if (isDH()) n = 101; // desert hold'em felt layout (ante / blind / play / trips circles + 9 card slots)
@@ -690,8 +691,10 @@ function drawFeltMarks(n: number) {
   if (isVP()) n = 103; // jacks or better felt layout (bet circle + 5 card slots)
   if (isBJ()) n = 104; // desert blackjack felt layout (bet / pairs circles + card fans)
   if (isRing()) n = 105; // mesa ring hold'em felt layout
-  if (feltCount === n) return;
-  feltCount = n;
+  const liveLayout = n === 1 && liveFeltLayout;
+  const feltKey = liveLayout ? -2 : n;
+  if (feltCount === feltKey) return;
+  feltCount = feltKey;
   if (n === 100) { drawDesertFelt(); return; }
   if (n === 101) { drawHoldemFelt(); return; }
   if (n === 102) { drawStudFelt(); return; }
@@ -702,13 +705,17 @@ function drawFeltMarks(n: number) {
   const slots: { x: number; z: number; w: number; h: number }[] = [];
   for (const L of spotLayouts(n)) {
     for (const c of CIRCLES) circles.push({ ...spotPoint(L, c.x, c.z), label: c.label });
-    for (const p of PLAYER_SLOTS) slots.push({ ...spotPoint(L, p.x, p.z), w: (CARD_W + 0.012) * L.scale, h: (CARD_H + 0.012) * L.scale });
+    if (!liveLayout) for (const p of PLAYER_SLOTS) slots.push({ ...spotPoint(L, p.x, p.z), w: (CARD_W + 0.012) * L.scale, h: (CARD_H + 0.012) * L.scale });
   }
   const cs = n === 1 ? 1.1 : 0.95;
-  for (const p of COMM_SLOTS) slots.push({ x: p.x * cs, z: p.z, w: (CARD_W + 0.012) * cs, h: (CARD_H + 0.012) * cs });
+  if (liveLayout) {
+    for (const p of [...livePlayerPoses(), ...liveCommunityPoses()]) slots.push({ x: p.x, z: p.z, w: (CARD_W + 0.012) * p.scale, h: (CARD_H + 0.012) * p.scale });
+  } else {
+    for (const p of COMM_SLOTS) slots.push({ x: p.x * cs, z: p.z, w: (CARD_W + 0.012) * cs, h: (CARD_H + 0.012) * cs });
+  }
   const mat = feltMarks.material as THREE.MeshBasicMaterial;
   mat.map?.dispose();
-  mat.map = feltTexture(circles, slots);
+  mat.map = feltTexture(circles, slots, 0, liveLayout);
   mat.needsUpdate = true;
 }
 
@@ -4225,6 +4232,14 @@ function cycleLiveSideBet(id: LiveSideBetId) {
   sfx.chip();
 }
 
+// Live Hold & Pull: cards sit behind the felt title so the logo stays readable.
+function livePlayerPoses() {
+  return [-0.235, -0.11, 0.015].map((x) => ({ x, z: -0.015, rot: 0, scale: 1.05 }));
+}
+function liveCommunityPoses() {
+  return [0.16, 0.27].map((x) => ({ x, z: -0.015, rot: 0, scale: 1.0 }));
+}
+
 let lastLiveTableSig = '';
 function syncLiveTable3D() {
   if (!live.inRoom || !live.room) { lastLiveTableSig = ''; return; }
@@ -4239,13 +4254,13 @@ function syncLiveTable3D() {
     for (const c of hole[sp]) c.root.visible = false;
     for (let i = 0; i < 3; i++) chipTarget[sp][i] = 0;
   }
+  liveFeltLayout = true;
   drawFeltMarks(1);
 
-  const L = layoutFor('center');
   if (me && me.inRound && me.cards && me.cards.length === 3) {
     me.cards.forEach((card, i) => {
       const cv = hole.center[i];
-      const pose = holePose(L, i);
+      const pose = livePlayerPoses()[i];
       cv.setCard(card);
       cv.setFaceUp(true);
       cv.lift = 0;
@@ -4266,7 +4281,7 @@ function syncLiveTable3D() {
     if (g.phase === 'betting') {
       cv.root.visible = false;
     } else {
-      const pose = { x: COMM_SLOTS[i].x * 1.1, z: COMM_SLOTS[i].z, rot: 0, scale: 1.1 };
+      const pose = liveCommunityPoses()[i];
       const card = g.community[i];
       if (card) cv.setCard(card);
       cv.setFaceUp(Boolean(card));
@@ -4408,16 +4423,17 @@ function refreshLiveHoldPull() {
   let head = 'HOLD & PULL LIVE  ·  TABLE ' + room.code;
   let detail = status.toUpperCase();
   let highlight: string | null = null;
+  let results: { name: string; result: string }[] | null = null;
   if (show) {
-    const lines = g.players.filter((p) => p.inRound && p.result).map((p) => {
+    results = g.players.filter((p) => p.inRound && p.result).map((p) => {
       const nm = room.seats[p.seatIndex]?.name || 'Seat ' + (p.seatIndex + 1);
       const sign = p.net > 0 ? '+' : p.net < 0 ? '−' : '';
-      return nm.toUpperCase() + ': ' + p.result!.hand.name.toUpperCase() + ' (' + sign + money(Math.abs(p.net)) + ')';
+      return { name: nm.toUpperCase(), result: p.result!.hand.name.toUpperCase() + ' (' + sign + money(Math.abs(p.net)) + ')' };
     });
-    if (lines.length) detail = lines.join('  ·  ');
+    if (results.length) detail = results.map((r) => r.name + ': ' + r.result).join('  ·  ');
     if (me && me.result && me.result.hand.odds > 0) highlight = me.result.hand.name;
   }
-  board.draw(head, detail, highlight);
+  board.draw(head, detail, highlight, undefined, null, results);
 
   if (panelOpen && !vr) closePanel();
   panelMesh.visible = panelOpen && vr;
@@ -6193,6 +6209,40 @@ addEventListener('resize', () => {
 });
 placeCamera();
 
+// On phone and desktop, fit the seated view below the live status bar so the bar never covers the wall scoreboard.
+// The whole scene scales together, keeping the board, buttons and cards in the same relative positions.
+const liveBoardVec = new THREE.Vector3();
+let liveProjection = false;
+function keepBoardBelowLiveBar() {
+  if (liveProjection) {
+    if (!renderer.xr.isPresenting) camera.updateProjectionMatrix();
+    liveProjection = false;
+  }
+  const bar = document.getElementById('live-bar');
+  if (!bar || bar.hidden || !live.inRoom || inVr() || viewMode !== 'sit') return;
+  const br = bar.getBoundingClientRect();
+  if (!br.height) return;
+  camera.updateMatrixWorld();
+  const projectY = (x: number, y: number, z: number) => {
+    liveBoardVec.set(x, y, z).project(camera);
+    return { x: (liveBoardVec.x + 1) / 2 * innerWidth, y: (1 - liveBoardVec.y) / 2 * innerHeight, z: liveBoardVec.z };
+  };
+  const baseY = 0.95 - TABLE_DROP;
+  const top = projectY(0, baseY + 0.44 * 0.74, -1.27);
+  const left = projectY(-0.68 * 0.74, baseY, -1.27), right = projectY(0.68 * 0.74, baseY, -1.27);
+  if (top.z < -1 || top.z > 1 || top.y >= br.bottom + 8 || right.x <= br.left || left.x >= br.right) return;
+  const anchor = Math.max(br.bottom + 120, projectY(0, FELT_Y, 0.44).y);
+  const k = Math.max(0.55, (anchor - (br.bottom + 8)) / (anchor - top.y));
+  const a = 1 - 2 * anchor / innerHeight;
+  const m = camera.projectionMatrix.elements;
+  for (let c = 0; c < 4; c++) {
+    const i = c * 4;
+    m[i] = k * m[i];
+    m[i + 1] = k * m[i + 1] + a * (1 - k) * m[i + 3];
+  }
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  liveProjection = true;
+}
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
@@ -6219,6 +6269,7 @@ renderer.setAnimationLoop(() => {
   if (renderer.xr.isPresenting) { updateXrPointers(); updateHandGestures(performance.now()); }
   updateGestureToast();
   skyUniforms.uTime.value = performance.now() / 1000;
+  keepBoardBelowLiveBar();
   renderer.render(scene, camera);
 });
 
@@ -6515,6 +6566,7 @@ async function boot() {
     const nowIn = live.inRoom;
     if (wasInLiveRoom && !nowIn) {
       clearTable();
+      liveFeltLayout = false;
       drawFeltMarks(game.handCount);
     }
     wasInLiveRoom = nowIn;
