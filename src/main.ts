@@ -518,6 +518,9 @@ const loadGlb = (url: string) => new Promise<THREE.Group>((res, rej) => loader.l
 const modelsLoaded: Record<string, boolean> = {};
 const bootNotes: string[] = [];
 let bootFinished = false;
+let bootSetupStarted = false;
+let releaseModelWait: () => void = () => {};
+const modelWaitReleased = new Promise<void>((resolve) => { releaseModelWait = resolve; });
 
 function tuneMaterials(root: THREE.Object3D) {
   root.traverse((o) => {
@@ -563,7 +566,9 @@ function applyTableDrop() {
 }
 
 // simple stand-in table used when the .glb models fail or take too long, so the game still opens
+let fallbackTableInScene = false;
 function buildFallbackModels() {
+  if (tableModel) return; // real or fallback models are already in the scene
 
   const table = new THREE.Group();
   table.name = 'fallback-table';
@@ -575,6 +580,7 @@ function buildFallbackModels() {
   column.name = 'column'; column.position.y = Math.max(0.2, FELT_Y - 0.04) / 2;
   table.add(felt, rail, column);
   tableModel = table;
+  fallbackTableInScene = true;
   scene.add(table);
   const tray = new THREE.Group(); tray.name = 'tray';
   const shoe = new THREE.Group(); shoe.name = 'shoe';
@@ -584,14 +590,40 @@ function buildFallbackModels() {
 async function loadModels() {
   let table: THREE.Group, props: THREE.Group;
   try {
-    [table, props] = await Promise.all([loadGlb(BASE + 'models/poker-table.glb'), loadGlb(BASE + 'models/casino-props.glb')]);
+    const modelLoad = Promise.all([loadGlb(BASE + 'models/poker-table.glb'), loadGlb(BASE + 'models/casino-props.glb')]);
+    const loaded = await Promise.race([modelLoad, modelWaitReleased.then(() => null)]);
+    if (!loaded) {
+      // watchdog gave up waiting: open the fallback table now, and keep loading in the background so late models can swap in
+      bootNotes.push('models: still loading');
+      buildFallbackModels();
+      void modelLoad.then(([t, p]) => {
+        applyLoadedModels(t, p);
+        if (bootFinished && !fallbackTableInScene && !bootNotes.some((n) => n !== 'loading took too long')) {
+          const n = document.getElementById('boot-note'); if (n) n.hidden = true;
+        }
+      }).catch(() => { /* keep the fallback table */ });
+      return;
+    }
+    [table, props] = loaded;
   } catch (e) {
     console.warn('table models unavailable, using simple fallback table', e);
     bootNotes.push('models: ' + ((e as any)?.message ?? e));
     buildFallbackModels();
     return;
   }
-  if (bootFinished) return; // the boot watchdog already opened the fallback table
+  applyLoadedModels(table, props);
+}
+
+function applyLoadedModels(table: THREE.Group, props: THREE.Group) {
+  if (fallbackTableInScene && tableModel) {
+    // the boot watchdog already opened the fallback table; swap in the real models now that they arrived
+    scene.remove(tableModel);
+    fallbackTableInScene = false;
+    tableModel = null;
+    for (let i = bootNotes.length - 1; i >= 0; i--) if (/^models: /.test(bootNotes[i]) || bootNotes[i] === 'loading took too long') bootNotes.splice(i, 1);
+  } else if (tableModel) {
+    return; // already applied
+  }
   modelsLoaded['poker-table.glb'] = true;
   modelsLoaded['casino-props.glb'] = true;
   tuneMaterials(table); tuneMaterials(props);
@@ -6406,7 +6438,8 @@ async function boot() {
     bootNotes.push('models: ' + ((e as any)?.message ?? e));
     if (!tableModel) buildFallbackModels();
   }
-  if (bootFinished) return;
+  if (bootSetupStarted) return;
+  bootSetupStarted = true;
 
   refreshTrainerUi();
   licensePromise.then((r) => { if (LICENSE_ENFORCED) { licensedPro = r.licensed; setupUpgradeCard(); review.sync(); refreshTrainerUi(); refresh(); } }).catch(() => {});
@@ -6515,7 +6548,9 @@ async function boot() {
     emote: (id: string) => live.sendEmote(id),
   };
   (window as any).__MNP__ = api;
-  const notes = bootNotes.length ? 'opened with a fallback (' + bootNotes.join('; ') + '). tap to retry' : undefined;
+  // a slow start that still opened the real table is not a fallback, so its "loading took too long" note gets cleared
+  const realNotes = bootNotes.filter((n) => n !== 'loading took too long' || fallbackTableInScene);
+  const notes = realNotes.length ? 'opened with a fallback (' + realNotes.join('; ') + '). tap to retry' : undefined;
   finishBoot(notes);
 }
 boot().catch((e) => {
@@ -6523,14 +6558,20 @@ boot().catch((e) => {
   bootNotes.push('boot: ' + ((e as any)?.message ?? e));
   try { if (!tableModel) buildFallbackModels(); } catch { /* ignore */ }
   try { renderModePickers(); refresh(); } catch { /* ignore */ }
+  bootSetupStarted = true;
   finishBoot('could not finish setting the table: ' + bootNotes.join('; ') + '. tap to retry');
 });
 
-// watchdog: whatever happens, never leave the "setting the table…" screen up for more than ~10 s
+// watchdog: whatever happens, never leave the "setting the table…" screen up for more than ~10 s.
+// It only reveals the table (fallback if the models aren't in yet) and shows the note. It does not mark boot as finished,
+// so boot() still runs the full setup (license, modes, debug API, friends/live UI) once loading settles, and clears or
+// replaces the note when it finishes.
 setTimeout(() => {
   if (bootFinished) return;
   console.warn('boot watchdog: opening the table before loading finished');
+  bootNotes.push('loading took too long');
   try { if (!tableModel) buildFallbackModels(); } catch (e) { bootNotes.push('fallback: ' + ((e as any)?.message ?? e)); }
-  try { if (gameMode !== 'hold-pull') gameMode = 'hold-pull'; renderModePickers(); refresh(); } catch { /* ignore */ }
-  finishBoot('loading took too long' + (bootNotes.length ? ' (' + bootNotes.join('; ') + ')' : '') + '. tap to retry');
+  $('loading').hidden = true;
+  showBootNote('loading took too long. tap to retry');
+  releaseModelWait();
 }, 10000);
