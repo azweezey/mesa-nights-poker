@@ -2,7 +2,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Game, parseCard, money, START_BANKROLL, rankShort, SIDE_BETS, SIDE_BET_IDS, DEFAULT_SIDE_ACTIVE, sideBetInfo, type Card } from './rules';
+import { Game, parseCard, money, START_BANKROLL, MIN_WAGER, SIDE_STEPS, rankShort, SIDE_BETS, SIDE_BET_IDS, DEFAULT_SIDE_ACTIVE, sideBetInfo, type Card } from './rules';
+import { LiveClient, savedDisplayName } from './live/liveClient';
+import { initLiveUi } from './live/liveUi';
+import { drawVrFriendsTab } from './live/liveVrPanel';
+import { LIVE_SIDE_BETS, type LiveSideBetId } from './live/protocol';
 import { cardAtlas, cardBackTexture, feltTexture, setFeltBrand, applyCardBackBrand, Board, buttonTexture, shadowTexture, desertSlateTexture, horizonTexture, loungeEnvironment, type ButtonStyle } from './textures';
 import { Music, TRACKS, GENRES } from './music';
 import { Sfx } from './audio';
@@ -1079,6 +1083,18 @@ function commPose(i: number) {
 }
 
 function dealHand() {
+  if (live.inRoom && live.room) {
+    const me = live.me;
+    const g = live.room.game;
+    if (live.room.paused) return;
+    if (g.phase === 'showdown' && live.isHost) { live.startRound(); sfx.chip(); return; }
+    if (g.phase === 'betting') {
+      if (live.isHost && me && me.ready) { live.startRound(); sfx.chip(); return; }
+      live.setReady(!(me && me.ready));
+      sfx.click();
+    }
+    return;
+  }
   if (isRing()) { ring.deal(); return; }
   if (isBJ()) { dealBj(); return; }
   if (isVP()) { dealVp(); return; }
@@ -1146,6 +1162,15 @@ const DECISION_LOCK_MS = 300;
 let decisionLockUntil = 0;
 let decisionLocks = 0;
 function decide(pull: boolean) {
+  if (live.inRoom && live.room) {
+    const g = live.room.game;
+    const me = live.me;
+    if (live.room.paused || !me || !me.inRound || me.decided) return;
+    if (g.phase !== 'decision1' && g.phase !== 'decision2') return;
+    live.act(pull ? 'pull' : 'hold');
+    sfx.click();
+    return;
+  }
   if (isRing()) { if (pull) ring.playerAct('fold'); else ring.playerAct(ring.game.legal(0).check ? 'check' : 'call'); return; }
   if (isBJ()) { bjDecide(pull ? 'stand' : 'hit'); return; }
   if (isVP()) { if (pull) clearVpHolds(); else drawVp(); return; }
@@ -1200,6 +1225,11 @@ function showResult() {
 }
 
 function nextHand() {
+  if (live.inRoom && live.room) {
+    if (live.room.paused || live.room.game.phase !== 'showdown') return;
+    if (live.isHost) { live.nextRound(); sfx.click(); }
+    return;
+  }
   if (isRing()) { ring.next(); return; }
   if (isBJ()) { nextBj(); return; }
   if (isVP()) { nextVp(); return; }
@@ -1215,6 +1245,7 @@ function nextHand() {
 }
 
 function rebuy() {
+  if (live.inRoom && live.room) { live.rebuy(); sfx.chip(); return; }
   if (isRing()) { ring.rebuy(); game.bankroll = ring.game.bankroll; return; }
   if (isBJ()) { bj.rebuy(startBankroll); game.bankroll = bj.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
   if (isVP()) { vp.rebuy(startBankroll); game.bankroll = vp.bankroll; clearTable(); save(); sfx.chip(); refresh(); return; }
@@ -1329,6 +1360,14 @@ function setTableLevel(n: number) {
 }
 
 function setUnit(u: number) {
+  if (live.inRoom && live.room) {
+    const me = live.me;
+    if (!me) return;
+    if (live.room.game.phase !== 'betting' && live.room.game.phase !== 'showdown') return;
+    live.setBet(u, me.sideBets);
+    sfx.chip();
+    return;
+  }
   if (isRing()) { if (!busy && ring.setUnit(u)) { game.unit = u; sfx.chip(); refresh(); } return; }
   if (isBJ()) { if (!busy && bj.setUnit(u)) { game.unit = bj.unit; sfx.chip(); refresh(); } return; }
   if (isVP()) { if (!busy && vp.setUnit(u)) { game.unit = vp.unit; sfx.chip(); refresh(); } return; }
@@ -1366,7 +1405,7 @@ function act(a: Action) {
     case 'tableDown': setTableLevel(tableLevel - 1); break;
     case 'tableUp': setTableLevel(tableLevel + 1); break;
     case 'reset': resetBankroll(); break;
-    case 'vrSettings': if (panelOpen && panelTab === 'settings') closePanel(); else openPanel('settings'); refresh(); break;
+    case 'vrSettings': { const want: PanelTab = live.inRoom ? 'friends' : 'settings'; if (panelOpen && panelTab === want) closePanel(); else openPanel(want); refresh(); break; }
     case 'ringReplay':
       if (!isRing() || busy || ring.phase === 'betting' || !ring.game.history.length) break;
       if (inVr()) {
@@ -1388,7 +1427,9 @@ function act(a: Action) {
     default:
       if (a.startsWith('side:')) {
         const id = a.slice(5) as SideBetId;
-        if (!busy && game.cycleSideBet(id)) { sfx.chip(); refresh(); }
+        if (live.inRoom && live.room && LIVE_SIDE_BETS.includes(id as LiveSideBetId)) {
+          cycleLiveSideBet(id as LiveSideBetId);
+        } else if (!busy && game.cycleSideBet(id)) { sfx.chip(); refresh(); }
       }
   }
 }
@@ -1886,7 +1927,10 @@ function renderPaytableForMode() {
 // ---------- Pro Trainer: coach mode, quiz grading, stats, presets, Free vs Pro preview gate ----------
 // Pro Preview is ON by default so the Pro features can be tested; "switch to free view" shows the locked upgrade card.
 // No checkout exists yet. Play chips are always free.
-type ProFeature = 'coach' | 'csv' | 'turbo' | 'mr' | 'replay';
+type ProFeature = 'coach' | 'csv' | 'turbo' | 'mr' | 'replay' | 'host';
+const live = new LiveClient();
+let vrCodeDraft = '';
+let renderLiveUi = () => {};
 const COACH_KEY = 'mnp-coach-mode-v1';
 const STATS_KEY = 'mnp-trainer-stats-v1';
 const PRO_KEY = 'mnp-pro-preview-v1';
@@ -1917,7 +1961,7 @@ const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 const LICENSE_ENFORCED = licenseEnforced();
 let licensedPro = false;
 const proUnlocked = () => (LICENSE_ENFORCED ? licensedPro : proPreview);
-const coachOn = () => proUnlocked() && coachMode !== 'off';
+const coachOn = () => !live.inRoom && proUnlocked() && coachMode !== 'off';
 function saveStats() { lsSet(STATS_KEY, JSON.stringify(stats)); }
 
 // cards the deciding hand can see besides its own: the other hands' face-up cards
@@ -4107,8 +4151,229 @@ function placeBet3Button() {
   else b.mesh.position.set(-0.145, 0.93, 0.38);
 }
 
+
+function cycleLiveSideBet(id: LiveSideBetId) {
+  if (!live.inRoom || !live.room) return;
+  const me = live.me;
+  if (!me || (live.room.game.phase !== 'betting' && live.room.game.phase !== 'showdown')) return;
+  const cur = me.sideBets[id] ?? 0;
+  const idx = SIDE_STEPS.indexOf(cur);
+  const next = SIDE_STEPS[(idx + 1) % SIDE_STEPS.length];
+  live.setBet(me.unit, { ...me.sideBets, [id]: next });
+  sfx.chip();
+}
+
+let lastLiveTableSig = '';
+function syncLiveTable3D() {
+  if (!live.inRoom || !live.room) { lastLiveTableSig = ''; return; }
+  const g = live.room.game;
+  const me = live.me;
+  const sig = live.room.code + '|' + g.round + '|' + g.phase + '|' + JSON.stringify(g.community) + '|' + JSON.stringify(me ? { c: me.cards, b: me.bets } : null);
+  if (sig === lastLiveTableSig) return;
+  lastLiveTableSig = sig;
+
+  // Hide left & right spots; live Hold & Pull phase 1 is 1 hand (center spot)
+  for (const sp of ['left', 'right'] as const) {
+    for (const c of hole[sp]) c.root.visible = false;
+    for (let i = 0; i < 3; i++) chipTarget[sp][i] = 0;
+  }
+  drawFeltMarks(1);
+
+  const L = layoutFor('center');
+  if (me && me.inRound && me.cards && me.cards.length === 3) {
+    me.cards.forEach((card, i) => {
+      const cv = hole.center[i];
+      const pose = holePose(L, i);
+      cv.setCard(card);
+      cv.setFaceUp(true);
+      cv.lift = 0;
+      cv.root.visible = true;
+      cv.root.position.set(pose.x, FELT_Y + 0.002 + CARD_LIFT, pose.z);
+      cv.root.rotation.y = pose.rot;
+      cv.root.scale.setScalar(pose.scale);
+    });
+    for (let i = 0; i < 3; i++) chipTarget.center[i] = me.bets[i] ? 1 : 0;
+  } else {
+    for (const c of hole.center) c.root.visible = false;
+    for (let i = 0; i < 3; i++) chipTarget.center[i] = 0;
+  }
+
+  // Community cards: hidden face down during decision1, card 0 revealed in decision2, both in showdown
+  for (let i = 0; i < 2; i++) {
+    const cv = communityViews[i];
+    if (g.phase === 'betting') {
+      cv.root.visible = false;
+    } else {
+      const pose = { x: COMM_SLOTS[i].x * 1.1, z: COMM_SLOTS[i].z, rot: 0, scale: 1.1 };
+      const card = g.community[i];
+      if (card) cv.setCard(card);
+      cv.setFaceUp(Boolean(card));
+      cv.lift = 0;
+      cv.root.visible = true;
+      cv.root.position.set(pose.x, FELT_Y + 0.002 + CARD_LIFT, pose.z);
+      cv.root.rotation.y = pose.rot;
+      cv.root.scale.setScalar(pose.scale);
+    }
+  }
+}
+
+function refreshLiveHoldPull() {
+  const room = live.room!;
+  const g = room.game;
+  const me = live.me;
+  const vr = inVr();
+  const betting = g.phase === 'betting';
+  const deciding = g.phase === 'decision1' || g.phase === 'decision2';
+  const show = g.phase === 'showdown';
+  const rebuyNeeded = Boolean(me && me.bankroll < MIN_WAGER && !me.inRound);
+  const myUnit = me ? me.unit : 25;
+  const mySideTotal = me ? LIVE_SIDE_BETS.reduce((acc, id) => acc + (me.sideBets[id] || 0), 0) : 0;
+  const dealCost = 3 * myUnit + mySideTotal;
+  const activeCount = me && me.inRound ? (me.bets[0] ? 1 : 0) + (me.bets[1] ? 1 : 0) + (me.bets[2] ? 1 : 0) : 0;
+  const myActiveStake = me && me.inRound ? activeCount * me.unit : 0;
+
+  syncLiveTable3D();
+
+  ($('bet3') as HTMLButtonElement).hidden = true; hideBet3Button();
+  ($('hands') as HTMLElement).hidden = true;
+  ($('coach') as HTMLElement).hidden = true;
+  updateCoachStrip('');
+
+  $('bankroll').textContent = money(me ? me.bankroll : 0);
+  $('stake').textContent = money(betting ? 0 : myActiveStake);
+
+  // Side bet pills for live Hold & Pull (4 single-hand side bets)
+  const sbBox = $('sidebets');
+  const showSide = betting && !rebuyNeeded && !room.paused;
+  sbBox.hidden = !showSide;
+  if (showSide && me) {
+    sbBox.innerHTML = '';
+    for (const id of LIVE_SIDE_BETS) {
+      const info = sideBetInfo(id);
+      const w = me.sideBets[id] || 0;
+      const b = document.createElement('button');
+      b.className = 'sbpill' + (w > 0 ? ' on' : '');
+      b.dataset.side = id;
+      b.innerHTML = '<span class="sn"></span><span class="sv"></span>';
+      b.querySelector('.sn')!.textContent = info.name;
+      b.querySelector('.sv')!.textContent = w > 0 ? money(w) : 'off';
+      b.title = info.desc;
+      b.addEventListener('click', () => { sfx.unlock(); cycleLiveSideBet(id); });
+      sbBox.appendChild(b);
+    }
+  } else {
+    sbBox.innerHTML = '';
+  }
+
+  let status = '';
+  if (room.paused) status = 'table paused by host';
+  else if (betting) status = me && me.ready ? (live.isHost ? 'ready — press deal now or wait for friends' : 'ready — waiting for others') : 'pick your bet and press ready';
+  else if (deciding) {
+    if (!me || !me.inRound) status = 'sitting out this round — watching friends';
+    else if (me.decided) status = 'locked in (' + (me.lastDecision || 'decided') + ') — waiting for others';
+    else status = g.phase === 'decision2' ? 'first shared card up: pull bet 2 or hold bet' : 'your 3 cards: pull bet 1 or hold bet';
+  } else if (show) {
+    if (me && me.result) {
+      const sign = me.net > 0 ? '+' : me.net < 0 ? '−' : '';
+      status = me.result.hand.name + ' (' + sign + money(Math.abs(me.net)) + ')';
+    } else status = 'showdown complete';
+  }
+  $('status').textContent = status;
+
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#chips .chip')) {
+    const u = Number(b.dataset.unit);
+    b.classList.toggle('sel', u === myUnit);
+    b.disabled = !(betting || show) || room.paused;
+  }
+
+  const dealBtn = $('deal') as HTMLButtonElement;
+  dealBtn.hidden = !betting || rebuyNeeded;
+  dealBtn.disabled = room.paused || !me || me.bankroll < MIN_WAGER;
+  dealBtn.textContent = me && me.ready
+    ? (live.isHost ? 'deal now' : 'ready ✓ (tap to edit)')
+    : 'ready ' + money(dealCost);
+
+  const canDecide = deciding && !room.paused && Boolean(me && me.inRound && !me.decided);
+  const pullBtn = $('pull') as HTMLButtonElement;
+  const rideBtn = $('ride') as HTMLButtonElement;
+  pullBtn.hidden = !deciding;
+  rideBtn.hidden = !deciding;
+  pullBtn.disabled = !canDecide;
+  rideBtn.disabled = !canDecide;
+  pullBtn.textContent = g.phase === 'decision2' ? 'pull bet 2' : 'pull bet 1';
+  rideBtn.textContent = 'hold bet';
+
+  const nextBtn = $('next') as HTMLButtonElement;
+  nextBtn.hidden = !(show && live.isHost && !rebuyNeeded);
+  nextBtn.disabled = room.paused;
+  nextBtn.textContent = 'next round';
+
+  const rebuyBtn = $('rebuy') as HTMLButtonElement;
+  rebuyBtn.hidden = !rebuyNeeded;
+  rebuyBtn.textContent = 'rebuy $1,000';
+
+  ($('reset') as HTMLButtonElement).disabled = true;
+  ($('reset-settings') as HTMLButtonElement).disabled = true;
+
+  // 3D VR buttons in the exact same fixed positions
+  for (const b of buttons) {
+    switch (b.action) {
+      case 'unit5': case 'unit25': case 'unit100': {
+        const u = Number(b.action.slice(4));
+        refreshButton(b, '$' + u, true, (betting || show) && !room.paused, u === myUnit);
+        break;
+      }
+      case 'mute': refreshButton(b, sfx.muted ? 'SFX OFF' : 'SFX', true, true); break;
+      case 'music': refreshButton(b, musicLabel(), true, true, music.enabled); break;
+      case 'musicNext': refreshButton(b, 'NEXT ♫', true, true); break;
+      case 'hands1': case 'hands2': case 'hands3': refreshButton(b, b.label, false); break;
+      case 'deal': refreshButton(b, me && me.ready ? (live.isHost ? 'DEAL NOW' : 'READY ✓') : 'READY ' + money(dealCost), betting && !rebuyNeeded, !room.paused); break;
+      case 'pull': refreshButton(b, g.phase === 'decision2' ? 'PULL BET 2' : 'PULL BET 1', deciding, canDecide); break;
+      case 'ride': refreshButton(b, 'HOLD BET', deciding, canDecide); break;
+      case 'next': refreshButton(b, 'NEXT ROUND', show && live.isHost && !rebuyNeeded, !room.paused); break;
+      case 'rebuy': refreshButton(b, 'REBUY $1,000', rebuyNeeded, true); break;
+      case 'vrSettings': refreshButton(b, 'FRIENDS', vr, true, panelOpen && panelTab === 'friends'); break;
+      case 'vrSideBets': refreshButton(b, 'SIDE BETS', false); break;
+      case 'vrCoach': refreshButton(b, 'COACH OFF', vr, false, false); break;
+    }
+  }
+  for (const id of SIDE_BET_IDS) {
+    const pad = sidePads.get(id);
+    if (pad) pad.mesh.visible = false;
+  }
+
+  // 3D Scoreboard
+  let head = 'HOLD & PULL LIVE  ·  TABLE ' + room.code;
+  let detail = status.toUpperCase();
+  let highlight: string | null = null;
+  if (show) {
+    const lines = g.players.filter((p) => p.inRound && p.result).map((p) => {
+      const nm = room.seats[p.seatIndex]?.name || 'Seat ' + (p.seatIndex + 1);
+      const sign = p.net > 0 ? '+' : p.net < 0 ? '−' : '';
+      return nm.toUpperCase() + ': ' + p.result!.hand.name.toUpperCase() + ' (' + sign + money(Math.abs(p.net)) + ')';
+    });
+    if (lines.length) detail = lines.join('  ·  ');
+    if (me && me.result && me.result.hand.odds > 0) highlight = me.result.hand.name;
+  }
+  board.draw(head, detail, highlight);
+
+  if (panelOpen && !vr) closePanel();
+  panelMesh.visible = panelOpen && vr;
+  drawPanel();
+
+  // Keep #tray hidden in live mode so cards, felt, and table logo stay 100% unobstructed
+  $('tray').hidden = true;
+  renderLiveUi();
+}
+
 function refresh() {
   placeBet3Button();
+  if (live.inRoom && live.room) {
+    if (gameMode !== 'hold-pull') { gameMode = 'hold-pull'; lsSet(GAME_MODE_KEY, 'hold-pull'); }
+    if (game.handCount !== 1) game.setHandCount(1);
+    refreshLiveHoldPull();
+    return;
+  }
   if (!isBJ()) {
     bjSplitBtn.mesh.visible = false;
     bjSurrenderBtn.mesh.visible = false;
@@ -4661,7 +4926,7 @@ let playerGenre = 'All';
 let playerQuery = '';
 function openSettings() { $('player').hidden = true; $('settings').hidden = false; renderSideBetToggles(); updateMusicHud(); }
 function openPlayer() { $('settings').hidden = true; $('player').hidden = false; renderTrackList(); updateMusicHud(); }
-function closeSheets() { $('settings').hidden = true; $('player').hidden = true; $('trainer').hidden = true; $('upgrade').hidden = true; $('terms').hidden = true; $('bj-tools').hidden = true; }
+function closeSheets() { $('settings').hidden = true; $('player').hidden = true; $('trainer').hidden = true; $('upgrade').hidden = true; $('terms').hidden = true; $('bj-tools').hidden = true; $('friends').hidden = true; }
 function matchesTrack(i: number) {
   const t = TRACKS[i];
   if (playerGenre !== 'All' && t.genre !== playerGenre) return false;
@@ -4947,7 +5212,7 @@ function layoutSidePads(live: SideBetId[]) {
 }
 
 // ----- floating VR Control Panel (one canvas texture = 1 draw call) -----
-type PanelTab = 'replay' | 'music' | 'side' | 'settings' | 'count' | 'rules';
+type PanelTab = 'replay' | 'music' | 'side' | 'settings' | 'friends' | 'count' | 'rules';
 let panelOpen = false;
 let panelTab: PanelTab = 'music';
 const PANEL_W = 1280, PANEL_H = 860;
@@ -5015,8 +5280,8 @@ function drawPanel(force = false) {
     return;
   }
   const tabs: [PanelTab, string][] = isBJ()
-    ? [['music', 'MUSIC'], ['count', 'COUNT'], ['rules', 'RULES'], ['settings', 'SETTINGS']]
-    : isRing() ? [['music', 'MUSIC'], ['settings', 'SETTINGS']] : [['music', 'MUSIC'], ['side', 'SIDE BETS'], ['settings', 'SETTINGS']];
+    ? [['music', 'MUSIC'], ['count', 'COUNT'], ['rules', 'RULES'], ['friends', 'FRIENDS'], ['settings', 'SETTINGS']]
+    : isRing() ? [['music', 'MUSIC'], ['friends', 'FRIENDS'], ['settings', 'SETTINGS']] : [['music', 'MUSIC'], ['side', 'SIDE BETS'], ['friends', 'FRIENDS'], ['settings', 'SETTINGS']];
   const tabGap = 18;
   const tabW = Math.floor((PANEL_W - 88 - tabGap * (tabs.length - 1)) / tabs.length);
   tabs.forEach(([t, label], i) => panelButton(ctx, 'tab:' + t, 44 + i * (tabW + tabGap), 126, tabW, 86, label, { active: panelTab === t, font: tabs.length === 4 ? 40 : 48 }));
@@ -5151,6 +5416,8 @@ function drawPanel(force = false) {
       ctx.fillText(info.id === 'tripleMesa' ? '3-hand mode only' : info.perHand ? 'per hand' : 'once per deal', 62, y + 88);
       panelButton(ctx, 'side:' + info.id, 880, y + 8, 356, 96, on ? 'ON' : 'OFF', { active: on, font: 52 });
     });
+  } else if (panelTab === 'friends') {
+    drawVrFriendsTab(ctx, PANEL_W, live, proUnlocked(), vrCodeDraft, panelButton);
   } else {
     const locked = !proUnlocked();
     // game mode row at the top of the VR Settings tab
@@ -5307,6 +5574,19 @@ function panelAct(id: string) {
   else if (id === 'bjRule:65') setBjRules({ blackjackPayout: '6:5' });
   else if (id === 'bjRule:suroff') setBjRules({ lateSurrender: false });
   else if (id === 'bjRule:suron') setBjRules({ lateSurrender: true });
+  else if (id === 'live:create') {
+    if (requirePro('host')) live.createRoom(savedDisplayName(), 'hold-pull');
+  } else if (id === 'live:join') {
+    if (vrCodeDraft.length === 6) live.joinRoom(vrCodeDraft, savedDisplayName());
+  } else if (id === 'live:clear') { vrCodeDraft = ''; }
+  else if (id === 'live:bksp') { vrCodeDraft = vrCodeDraft.slice(0, -1); }
+  else if (id.startsWith('live:key:')) { if (vrCodeDraft.length < 6) vrCodeDraft += id.slice(9); }
+  else if (id === 'live:leave') { live.leave(); }
+  else if (id === 'live:start') { live.startRound(); }
+  else if (id === 'live:next') { live.nextRound(); }
+  else if (id === 'live:pause') { if (live.room) live.setPaused(!live.room.paused); }
+  else if (id.startsWith('live:kick:')) { live.kick(Number(id.slice(10))); }
+  else if (id.startsWith('live:emote:')) { live.sendEmote(id.slice(11)); }
   refresh();
   drawPanel();
 }
@@ -6123,6 +6403,51 @@ loadModels().then(() => {
   (window as any).__LIR__ = api;
   (window as any).__LMRI__ = api;
   (api as any).ring = { history: () => ring.game.history, preset: () => ring.preset, act: (a: string, to?: number) => ring.playerAct(a as any, to), stacks: () => ring.game.seats.map((s) => s.stack) };
+  const liveUi = initLiveUi({
+    live,
+    proUnlocked,
+    requireProHost: () => requirePro('host'),
+    closeOtherSheets: closeSheets,
+    onUnlockAudio: () => sfx.unlock(),
+    inVr: () => inVr(),
+  });
+  let wasInLiveRoom = false;
+  live.onChange(() => {
+    const nowIn = live.inRoom;
+    if (wasInLiveRoom && !nowIn) {
+      clearTable();
+      drawFeltMarks(game.handCount);
+    }
+    wasInLiveRoom = nowIn;
+    liveUi.render();
+    refresh();
+    panelSig = '';
+    drawPanel(true);
+  });
+  renderLiveUi = () => liveUi.render();
+  liveUi.render();
+  (api as any).live = {
+    status: () => live.status,
+    error: () => live.error,
+    state: () => live.room,
+    inRoom: () => live.inRoom,
+    openUi: () => liveUi.openFriends(),
+    openVrPanel: () => { openPanel('friends'); refresh(); },
+    closeUi: () => liveUi.closeFriends(),
+    create: (name?: string) => { if (!requirePro('host')) return false; live.createRoom(name || savedDisplayName(), 'hold-pull'); return true; },
+    join: (code: string, name?: string) => live.joinRoom(code, name || savedDisplayName()),
+    resume: () => live.resumeSavedSession(),
+    leave: () => live.leave(),
+    setBet: (unit: number, sideBets: Partial<Record<LiveSideBetId, number>> = {}) => live.setBet(unit, sideBets),
+    ready: (on = true) => live.setReady(on),
+    start: () => live.startRound(),
+    next: () => live.nextRound(),
+    act: (a: 'pull' | 'hold') => live.act(a),
+    rebuy: () => live.rebuy(),
+    pause: (on: boolean) => live.setPaused(on),
+    kick: (seat: number) => live.kick(seat),
+    emote: (id: string) => live.sendEmote(id),
+  };
   (window as any).__MNP__ = api;
 }).catch((e) => {
   console.error('failed to load models', e);

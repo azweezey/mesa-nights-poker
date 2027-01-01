@@ -174,3 +174,12 @@ Works alongside controllers and the index + thumb pinch ray, which still clicks 
 - Service worker `mnp-v18` never caches `/tables/` or `config.json`.
 - Pro license: `?license=<jwt>` is read and stripped from the URL, verified offline (Ed25519 `EdDSA`, ECDSA P-256 `ES256` fallback) against `VITE_LICENSE_PUBLIC_KEY`, stored in `localStorage` `mnp-license-v1`. With no public key configured the existing Free/Pro preview toggle stays as is. With a key, Pro needs a valid license; the unlock button goes to `<API_BASE>/api/checkout/pro`, or in a `VITE_BUILD_TARGET=meta` build to `getDigitalGoodsService('https://meta.com/billing')` (no checkout URL in that bundle).
 - Tests: `node scripts/test-monetization.mjs`, smoke: `node scripts/smoke-monetization.mjs <url>`.
+
+
+## Play with Friends (Private Hold & Pull Tables)
+Private multiplayer **Hold & Pull** tables for 2–6 players at one shared table (**play chips only**, no accounts, no chat/voice, fixed emotes only).
+- **Host (Pro feature):** open **friends** in the top bar (or **Settings → play with friends**, or the **FRIENDS** tab in the VR Controls panel) and press **Create Private Table**. Share the 6-character code or copy the invite link (`?table=CODE`). Hosts can **Deal Now**, **Next Round**, **Pause / Resume**, and **Kick** seats.
+- **Guests (free):** open the invite link or enter the 6-character code to join from Meta Quest Browser, phone, or desktop.
+- **Rules & privacy:** server-authoritative crypto shuffle, exact same Hold & Pull rules/paytable/side bets (`src/rules.ts`), 1 hand per player in phase 1, each client receives only its own 3 hole cards until showdown, shared 2 community cards flip in order, turn timer auto-pulls safely on timeout, reconnect tokens restore dropped seats, and the **coach stays off** during private games with friends.
+- **Offline graceful fallback:** if the live server isn't reachable yet, the app shows *"Online tables coming soon — server offline"* and single-player / offline PWA play is completely unaffected.
+- **Server (`server/`):** lightweight Node 24 + `ws` server bound to `127.0.0.1:8790` with pluggable game-mode modules (`server/src/games/registry.mjs`), Origin allowlist, rate limits, room/connection caps, and EC2 deployment instructions in `server/DEPLOY-EC2.md` + `server/nginx-poker-live.conf`.

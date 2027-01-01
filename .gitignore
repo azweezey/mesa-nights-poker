@@ -3,3 +3,4 @@ dist-local/
 props-src/*.png
 props-src/*.glb
 *.log
+server/node_modules/
